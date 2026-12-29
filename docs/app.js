@@ -140,11 +140,11 @@ function computeStats() {
     streak: activeCarry, bestStreak, activeDays, pace,
     lcSolved, overdue, prjDone, certsDone, sdDone, chkDone,
     radarAxes: [
-      { label: "Python & ML", pct: p12Pct },
-      { label: "DL & GenAI", pct: p34Pct },
-      { label: "4 Projects", pct: prjPct },
-      { label: "DSA & Sys", pct: dsaPct },
-      { label: "Brand", pct: brandPct },
+      { label: "Python & ML", short: "Python", pct: p12Pct },
+      { label: "DL & GenAI", short: "GenAI", pct: p34Pct },
+      { label: "4 Projects", short: "Projects", pct: prjPct },
+      { label: "DSA & Sys", short: "DSA", pct: dsaPct },
+      { label: "Brand", short: "Brand", pct: brandPct },
     ],
     currentWeek: firstOpen ? firstOpen.week : 1,
     currentPhase: firstOpen ? firstOpen.phase : 1,
@@ -266,7 +266,7 @@ function renderRadarSVG(axes) {
     const [ex, ey] = pt(i, 1);
     const [lx, ly] = pt(i, 1.24);
     svg += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)">${esc(ax.label.split(" ")[0])}</text>`;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)">${esc(ax.short || ax.label)}</text>`;
   });
   const dataPoly = axes.map((ax, i) => pt(i, Math.max(0.14, ax.pct / 100)).map((v) => v.toFixed(1)).join(",")).join(" ");
   svg += `<polygon points="${dataPoly}" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="2" />`;
