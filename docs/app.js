@@ -1,4 +1,4 @@
-/* CareerOS ULTRA — Neural Constellation Glass OS Across All 5 Views */
+/* CareerOS NEXUS — Neural Constellation Glass OS, AI Copilot, Skill Graph & 3D Flashcards */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
@@ -9,6 +9,8 @@ const state = {
   heatBlock: 0,
   simHrs: 20,
   showCompletedToday: false,
+  copilotMode: "plan",
+  copilotTimer: null,
   rmPhase: 1,
   rmWeek: 1,
   rmDay: "ALL",
@@ -19,6 +21,9 @@ const state = {
   dragTaskId: null,
   proveTab: "projects",
   practiceTab: "dsa",
+  cardCat: "ALL",
+  cardIdx: 0,
+  cardFlipped: false,
   careerTab: "brand",
   headlineIdx: 0,
   dsaFilter: { pattern: "ALL", diff: "ALL", status: "ALL", q: "" },
@@ -40,10 +45,27 @@ const PROJECT_FLOWS = {
   "HP-4": ["Churn Predict", "Multi-Agent Loop", "Next.js Stream + CI"],
 };
 
+const FLASHCARDS = [
+  { id: "fc1", cat: "Python/SQL", q: "Apex vs Python: Why does adding to a mutable list inside a default argument break in Python?", a: "Default args evaluate ONCE at function definition (`def f(x=[]):`), unlike Java/Apex initializers. Always use `x: list | None = None` then `if x is None: x = []`." },
+  { id: "fc2", cat: "Python/SQL", q: "Explain `yield` (generators) vs returning a `list` when processing 1M Salesforce rows.", a: "A generator yields items lazily one at a time in O(1) memory instead of materializing all 1M dicts in RAM. Ideal for ETL streaming pipelines." },
+  { id: "fc3", cat: "Python/SQL", q: "When would you use a SQL Window Function (`ROW_NUMBER() OVER`) vs `GROUP BY`?", a: "`GROUP BY` collapses rows to one per group. Window functions compute rankings, running totals, or cohort deltas while keeping every original row." },
+  { id: "fc4", cat: "Python/SQL", q: "Why does FastAPI rely on `async def` + Pydantic v2 for AI services?", a: "LLM API calls are I/O-bound (waiting on network tokens). `async` handles thousands of concurrent streams per worker while Pydantic enforces strict JSON I/O schemas." },
+  { id: "fc5", cat: "ML Theory", q: "How does Data Leakage happen in a CRM Lead-Scoring model, and how do you stop it?", a: "Fitting scalers/encoders BEFORE `train_test_split`, or including post-conversion columns (like `CloseReason`) as features. Always fit pipelines inside CV folds and use time-based splits." },
+  { id: "fc6", cat: "ML Theory", q: "When is Precision–Recall AUC better than ROC-AUC on lead/churn data?", a: "When classes are heavily imbalanced (e.g., 5% conversion). ROC-AUC stays artificially high from massive true negatives; PR-AUC focuses directly on minority class quality." },
+  { id: "fc7", cat: "ML Theory", q: "Explain L1 (Lasso) vs L2 (Ridge) regularization in one clear sentence.", a: "L1 penalizes |w| pushing weak weights to exact zero (sparse feature selection); L2 penalizes w^2 shrinking weights smoothly to reduce variance." },
+  { id: "fc8", cat: "ML Theory", q: "How do Gradient Boosted Trees (XGBoost/LightGBM) differ from Random Forests?", a: "Random Forests train independent trees in parallel (reduces variance via bagging); XGBoost trains trees sequentially to fit prior residuals (reduces bias via boosting)." },
+  { id: "fc9", cat: "GenAI/RAG", q: "Explain why Transformer attention scales O(n^2) with sequence length.", a: "Self-attention computes dot-product similarity `Q·K^T` between every pair of tokens across context length `n`, creating an `n × n` attention matrix." },
+  { id: "fc10", cat: "GenAI/RAG", q: "Why choose RAG vs LoRA Fine-Tuning vs Prompt Engineering?", a: "Prompt first; use RAG for changing, private, or cited knowledge (CRM Cases/KB); use LoRA when you must shift style, strict syntax, or domain classification at lower token cost." },
+  { id: "fc11", cat: "GenAI/RAG", q: "Why does Hybrid Search (BM25 + Dense Vectors) + Cross-Encoder Reranking crush naive vector RAG?", a: "Dense vectors miss exact part IDs/Apex names; BM25 catches lexical matches. Merging both via RRF then reranking top-50 -> top-5 with a cross-encoder sharply boosts Recall@5 & precision." },
+  { id: "fc12", cat: "GenAI/RAG", q: "How do you build Permission-Aware RAG over Salesforce Cases (Sharing Model)?", a: "Index org/record ACL metadata (`OwnerId`, `RoleHierarchy`, `Profile/SharingGroup`) into Qdrant/pgvector and apply mandatory pre-filters BEFORE vector similarity retrieval." },
+  { id: "fc13", cat: "Evals & Negotiation", q: "What metrics separate tutorial RAG projects from ₹42–70 LPA production RAG systems?", a: "Retrieval Recall@K & MRR paired with faithfulness/citation grounding, hallucination rate, P95 time-to-first-token latency, and $/1k queries cost." },
+  { id: "fc14", cat: "Evals & Negotiation", q: "How do you defend against Prompt Injection in enterprise agent tool calls?", a: "Treat retrieved docs & user inputs as untrusted data, restrict tool schemas with Pydantic, validate read-only vs mutating tools via explicit auth/RBAC, and isolate system prompts." },
+  { id: "fc15", cat: "Evals & Negotiation", q: "How do you anchor compensation negotiations (+20–40%) cleanly?", a: "Never disclose current Salesforce CTC first, anchor on scope & researched market bands (Levels.fyi), batch 3–4 final loops in one 2-week window, and negotiate total TC (Base + Joining + ESOP/RSU + Level)." },
+  { id: "fc16", cat: "Evals & Negotiation", q: "What is Semantic Caching + Model Routing and how much cost does it save?", a: "Serve repeated/high-similarity queries from Redis/vector cache in <50ms, and route simple triage to small fast models (e.g. Haiku/Flash) while reserving frontier models for complex synthesis — typically cutting inference spend 40–70%." },
+];
+
 function esc(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function isoToday() {
@@ -59,9 +81,7 @@ function addDays(iso, offset) {
 function toast(msg) {
   const box = document.getElementById("toastContainer");
   const el = document.createElement("div");
-  el.className = "toast";
-  el.textContent = msg;
-  box.appendChild(el);
+  el.className = "toast"; el.textContent = msg; box.appendChild(el);
   setTimeout(() => el.remove(), 2600);
 }
 
@@ -81,18 +101,11 @@ function burstConfetti(cx = window.innerWidth / 2, cy = 120) {
   }
 }
 
-function persist() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db));
-}
+function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db)); }
 
 async function boot() {
   const raw = localStorage.getItem(STORAGE_KEY);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.tasks) && parsed.tasks.length > 0) state.db = parsed;
-    } catch (_) {}
-  }
+  if (raw) { try { const parsed = JSON.parse(raw); if (parsed && Array.isArray(parsed.tasks) && parsed.tasks.length > 0) state.db = parsed; } catch (_) {} }
   if (!state.db) {
     const res = await fetch("./seed_hybrid.json");
     if (!res.ok) throw new Error("Failed to load seed_hybrid.json");
@@ -100,6 +113,7 @@ async function boot() {
     state.db.active_timer = null;
     persist();
   }
+  if (!state.db.flashcards_mastered) state.db.flashcards_mastered = {};
   const firstOpen = state.db.tasks.find((t) => !t.done) || state.db.tasks[0];
   state.snapWeek = firstOpen ? firstOpen.week : 1;
   state.rmWeek = state.snapWeek;
@@ -121,48 +135,28 @@ function initNeuralCanvas() {
   const canvas = document.getElementById("neuralCanvas");
   if (!canvas || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const ctx = canvas.getContext("2d");
-  let w = 0, h = 0;
-  const mouse = { x: -999, y: -999 };
+  let w = 0, h = 0; const mouse = { x: -999, y: -999 };
   const resize = () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; };
-  resize();
-  window.addEventListener("resize", resize);
+  resize(); window.addEventListener("resize", resize);
   window.addEventListener("pointermove", (e) => {
     mouse.x = e.clientX; mouse.y = e.clientY;
     const card = e.target.closest(".surface-card");
-    if (card) {
-      const r = card.getBoundingClientRect();
-      card.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      card.style.setProperty("--my", `${e.clientY - r.top}px`);
-    }
+    if (card) { const r = card.getBoundingClientRect(); card.style.setProperty("--mx", `${e.clientX - r.left}px`); card.style.setProperty("--my", `${e.clientY - r.top}px`); }
   });
-
-  const nodes = Array.from({ length: 28 }, () => ({
-    x: Math.random() * w, y: Math.random() * h,
-    vx: (Math.random() - 0.5) * 0.42, vy: (Math.random() - 0.5) * 0.42,
-    r: 1.5 + Math.random() * 1.6,
-  }));
-
+  const nodes = Array.from({ length: 28 }, () => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.44, vy: (Math.random() - 0.5) * 0.44, r: 1.5 + Math.random() * 1.6 }));
   function frame() {
     if (!document.hidden) {
       ctx.clearRect(0, 0, w, h);
       const rgb = getComputedStyle(document.documentElement).getPropertyValue("--neural-color").trim() || "79, 70, 229";
       for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        a.x += a.vx; a.y += a.vy;
-        if (a.x < 0 || a.x > w) a.vx *= -1;
-        if (a.y < 0 || a.y > h) a.vy *= -1;
+        const a = nodes[i]; a.x += a.vx; a.y += a.vy;
+        if (a.x < 0 || a.x > w) a.vx *= -1; if (a.y < 0 || a.y > h) a.vy *= -1;
         const dm = Math.hypot(a.x - mouse.x, a.y - mouse.y);
-        if (dm < 140) { a.x += (mouse.x - a.x) * 0.008; a.y += (mouse.y - a.y) * 0.008; }
-        ctx.fillStyle = `rgba(${rgb}, 0.42)`;
-        ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+        if (dm < 145) { a.x += (mouse.x - a.x) * 0.008; a.y += (mouse.y - a.y) * 0.008; }
+        ctx.fillStyle = `rgba(${rgb}, 0.44)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
         for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          const d = Math.hypot(a.x - b.x, a.y - b.y);
-          if (d < 145) {
-            ctx.strokeStyle = `rgba(${rgb}, ${((1 - d / 145) * 0.22).toFixed(3)})`;
-            ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-          }
+          const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < 145) { ctx.strokeStyle = `rgba(${rgb}, ${((1 - d / 145) * 0.24).toFixed(3)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
         }
       }
     }
@@ -171,17 +165,10 @@ function initNeuralCanvas() {
   requestAnimationFrame(frame);
 }
 
-function stopAudioNodes() {
-  state.audioNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (_) {} });
-  state.audioNodes = [];
-}
-function cycleAudioMode() {
-  const order = ["off", "brown", "gamma"];
-  setAudioMode(order[(order.indexOf(state.audioMode) + 1) % order.length]);
-}
+function stopAudioNodes() { state.audioNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (_) {} }); state.audioNodes = []; }
+function cycleAudioMode() { const order = ["off", "brown", "gamma"]; setAudioMode(order[(order.indexOf(state.audioMode) + 1) % order.length]); }
 function setAudioMode(mode) {
-  stopAudioNodes();
-  state.audioMode = mode;
+  stopAudioNodes(); state.audioMode = mode;
   const labelMap = { off: "🎧 Sound: Off", brown: "🌧 Brown Noise", gamma: "🧠 40Hz Focus" };
   ["btnAudioCycle", "btnZenAudio"].forEach((id) => { const b = document.getElementById(id); if (b) b.textContent = labelMap[mode]; });
   if (mode === "off") return;
@@ -189,20 +176,16 @@ function setAudioMode(mode) {
     if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (state.audioCtx.state === "suspended") state.audioCtx.resume();
     const ctx = state.audioCtx, master = ctx.createGain();
-    master.gain.value = mode === "brown" ? 0.14 : 0.03;
-    master.connect(ctx.destination);
+    master.gain.value = mode === "brown" ? 0.14 : 0.03; master.connect(ctx.destination);
     if (mode === "brown") {
       const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), out = buf.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < len; i++) { out[i] = ((last + 0.02 * (Math.random() * 2 - 1)) / 1.02); last = out[i]; out[i] *= 3.2; }
+      let last = 0; for (let i = 0; i < len; i++) { out[i] = ((last + 0.02 * (Math.random() * 2 - 1)) / 1.02); last = out[i]; out[i] *= 3.2; }
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
       const filter = ctx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 340;
-      src.connect(filter); filter.connect(master); src.start();
-      state.audioNodes.push(src);
+      src.connect(filter); filter.connect(master); src.start(); state.audioNodes.push(src);
     } else {
       const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-      o1.frequency.value = 200; o2.frequency.value = 240;
-      o1.connect(master); o2.connect(master); o1.start(); o2.start();
+      o1.frequency.value = 200; o2.frequency.value = 240; o1.connect(master); o2.connect(master); o1.start(); o2.start();
       state.audioNodes.push(o1, o2);
     }
     toast(mode === "brown" ? "🌧 Soft Brown Noise active" : "🧠 40Hz Gamma focus tone active");
@@ -211,19 +194,14 @@ function setAudioMode(mode) {
 
 function computeStats() {
   const { tasks, settings, leetcode, projects, certifications, sysdesign, brand_kit, marketing_weekly } = state.db;
-  const startStr = settings.start_date || "2026-12-28";
-  const todayStr = isoToday();
+  const startStr = settings.start_date || "2026-12-28", todayStr = isoToday();
   let done = 0, pHrs = 0, aHrs = 0;
-  const byDay = new Map();
-  const phaseStats = { 1: { t: 0, d: 0 }, 2: { t: 0, d: 0 }, 3: { t: 0, d: 0 }, 4: { t: 0, d: 0 }, 5: { t: 0, d: 0 }, 6: { t: 0, d: 0 } };
+  const byDay = new Map(), phaseStats = { 1: { t: 0, d: 0 }, 2: { t: 0, d: 0 }, 3: { t: 0, d: 0 }, 4: { t: 0, d: 0 }, 5: { t: 0, d: 0 }, 6: { t: 0, d: 0 } };
   for (const t of tasks) {
     if (t.done) { done += 1; phaseStats[t.phase].d += 1; }
-    phaseStats[t.phase].t += 1;
-    pHrs += Number(t.planned_hrs || 0);
-    aHrs += Number(t.actual_hrs || 0);
+    phaseStats[t.phase].t += 1; pHrs += Number(t.planned_hrs || 0); aHrs += Number(t.actual_hrs || 0);
     const d = byDay.get(t.abs_day) || { off: t.day_offset, dn: 0, tot: 0, hrs: 0, week: t.week, day: t.day_in_week };
-    d.tot += 1; if (t.done) d.dn += 1; d.hrs += Number(t.actual_hrs || 0);
-    byDay.set(t.abs_day, d);
+    d.tot += 1; if (t.done) d.dn += 1; d.hrs += Number(t.actual_hrs || 0); byDay.set(t.abs_day, d);
   }
   let streakEnd = 0, bestStreak = 0, activeCarry = 0, activeDays = 0;
   for (const d of Array.from(byDay.values()).sort((a, b) => a.off - b.off)) {
@@ -231,23 +209,22 @@ function computeStats() {
     if (d.dn > 0) { activeDays += 1; streakEnd += 1; if (streakEnd > bestStreak) bestStreak = streakEnd; activeCarry = streakEnd; }
     else { streakEnd = 0; if (dt < todayStr) activeCarry = 0; }
   }
-  const firstOpen = tasks.find((t) => !t.done);
-  const pace = activeDays > 0 ? Math.round((aHrs / (activeDays / 7)) * 100) / 100 : 0;
+  const firstOpen = tasks.find((t) => !t.done), pace = activeDays > 0 ? Math.round((aHrs / (activeDays / 7)) * 100) / 100 : 0;
   const lcSolved = leetcode.filter((r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)").length;
   const overdue = leetcode.filter((r) => (r.solved_alone === "Yes" || r.solved_alone === "No (used hint)") && r.revisited !== "Yes" && r.revisit_date && r.revisit_date <= todayStr).length;
   const prjDone = projects.filter((p) => p.status === "Shipped" || p.status === "Deployed").length;
   const certsDone = certifications.filter((c) => c.status === "Certified").length;
   const sdDone = sysdesign.filter((s) => s.practiced === "Yes").length;
   const chkDone = brand_kit.profile_checklist.filter((x) => x.done).length;
-  const xp = done * 25 + lcSolved * 40 + sdDone * 60 + prjDone * 250 + certsDone * 200;
+  const fcDone = Object.values(state.db.flashcards_mastered || {}).filter(Boolean).length;
+  const xp = done * 25 + lcSolved * 40 + sdDone * 60 + prjDone * 250 + certsDone * 200 + fcDone * 10;
   const rank = xp >= 15000 ? "L6 Principal" : xp >= 8000 ? "L5 GenAI" : xp >= 4000 ? "L4 DeepLearn" : xp >= 1500 ? "L3 ML Eng" : xp >= 500 ? "L2 PyBuilder" : "L1 SF Dev";
 
   return {
-    total: tasks.length, done, byDay, phaseStats, xp, rank,
+    total: tasks.length, done, byDay, phaseStats, xp, rank, fcDone,
     pct: tasks.length ? Math.round((done / tasks.length) * 1000) / 10 : 0,
     pHrs: Math.round(pHrs * 100) / 100, aHrs: Math.round(aHrs * 100) / 100,
-    streak: activeCarry, bestStreak, activeDays, pace,
-    lcSolved, overdue, prjDone, certsDone, sdDone, chkDone,
+    streak: activeCarry, bestStreak, activeDays, pace, lcSolved, overdue, prjDone, certsDone, sdDone, chkDone,
     radarAxes: [
       { label: "Python & ML", short: "Python", pct: Math.round(((phaseStats[1].d + phaseStats[2].d) / Math.max(1, phaseStats[1].t + phaseStats[2].t)) * 100) },
       { label: "DL & GenAI", short: "GenAI", pct: Math.round(((phaseStats[3].d + phaseStats[4].d) / Math.max(1, phaseStats[3].t + phaseStats[4].t)) * 100) },
@@ -255,10 +232,7 @@ function computeStats() {
       { label: "DSA & Sys", short: "DSA", pct: Math.min(100, Math.round(((lcSolved / 150) * 50) + ((sdDone / 18) * 50))) },
       { label: "Brand", short: "Brand", pct: Math.min(100, Math.round((chkDone / brand_kit.profile_checklist.length) * 60 + Math.min(40, (marketing_weekly.posts || 0) * 2))) },
     ],
-    currentWeek: firstOpen ? firstOpen.week : 1,
-    currentPhase: firstOpen ? firstOpen.phase : 1,
-    nextTask: firstOpen || tasks[0],
-    startStr, todayStr,
+    currentWeek: firstOpen ? firstOpen.week : 1, currentPhase: firstOpen ? firstOpen.phase : 1, nextTask: firstOpen || tasks[0], startStr, todayStr,
   };
 }
 
@@ -282,38 +256,24 @@ function renderTimerBanner() {
   const banner = document.getElementById("timerBanner");
   if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
   const at = state.db.active_timer;
-  if (!at) {
-    banner.classList.add("hidden");
-    document.title = "CareerOS ULTRA — AI Engineering Operating System";
-    if (state.zenOpen) closeZenOverlay();
-    return;
-  }
+  if (!at) { banner.classList.add("hidden"); document.title = "CareerOS NEXUS — AI Engineering Spatial Workspace"; if (state.zenOpen) closeZenOverlay(); return; }
   const task = state.db.tasks.find((t) => t.id === at.task_id);
   if (!task) { banner.classList.add("hidden"); return; }
   banner.classList.remove("hidden");
   document.getElementById("timerModeLabel").textContent = at.target_mins ? `🍅 ${at.target_mins}M FOCUS SPRINT` : "LIVE FOCUS SESSION";
   document.getElementById("timerTaskTitle").textContent = `Week ${String(task.week).padStart(2, "0")} · ${task.topic}`;
   const startMs = new Date(at.started_at).getTime(), targetSec = at.target_mins ? at.target_mins * 60 : 0;
-
   const tick = () => {
     const elapsed = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
     const display = targetSec > 0 ? Math.max(0, targetSec - elapsed) : elapsed;
-    const h = String(Math.floor(display / 3600)).padStart(2, "0");
-    const m = String(Math.floor((display % 3600) / 60)).padStart(2, "0");
-    const s = String(display % 60).padStart(2, "0");
+    const h = String(Math.floor(display / 3600)).padStart(2, "0"), m = String(Math.floor((display % 3600) / 60)).padStart(2, "0"), s = String(display % 60).padStart(2, "0");
     const str = `${h}:${m}:${s}`;
-    document.getElementById("timerClock").textContent = str;
-    document.title = `[⏱ ${m}:${s}] CareerOS`;
+    document.getElementById("timerClock").textContent = str; document.title = `[⏱ ${m}:${s}] CareerOS`;
     const zc = document.getElementById("zenClock"); if (zc) zc.textContent = str;
     const zarc = document.getElementById("zenRingArc");
-    if (zarc) {
-      const circ = 2 * Math.PI * 56;
-      const frac = targetSec > 0 ? Math.min(1, elapsed / targetSec) : ((elapsed % 3600) / 3600);
-      zarc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2)));
-    }
+    if (zarc) { const circ = 2 * Math.PI * 56, frac = targetSec > 0 ? Math.min(1, elapsed / targetSec) : ((elapsed % 3600) / 3600); zarc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2))); }
   };
-  tick();
-  state.timerInterval = setInterval(tick, 1000);
+  tick(); state.timerInterval = setInterval(tick, 1000);
 }
 
 function openZenOverlay(taskId) {
@@ -323,22 +283,15 @@ function openZenOverlay(taskId) {
   const task = at ? state.db.tasks.find((t) => t.id === at.task_id) : null;
   if (!task) return;
   state.zenOpen = true;
-  const circ = (2 * Math.PI * 56).toFixed(2);
-  const labelMap = { off: "🎧 Sound: Off", brown: "🌧 Brown Noise", gamma: "🧠 40Hz Focus" };
+  const circ = (2 * Math.PI * 56).toFixed(2), labelMap = { off: "🎧 Sound: Off", brown: "🌧 Brown Noise", gamma: "🧠 40Hz Focus" };
   document.getElementById("zenCard").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
       <span class="badge badge-blue">DEEP WORK ZEN MODE · W${String(task.week).padStart(2,"0")}</span>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button class="btn btn-glass btn-sm" id="btnZenAudio" onclick="cycleAudioMode()">${labelMap[state.audioMode]}</button>
-        <button class="btn btn-glass btn-sm" onclick="closeZenOverlay()">Exit Zen (Esc)</button>
-      </div>
+      <div style="display:flex;gap:8px;align-items:center;"><button class="btn btn-glass btn-sm" id="btnZenAudio" onclick="cycleAudioMode()">${labelMap[state.audioMode]}</button><button class="btn btn-glass btn-sm" onclick="closeZenOverlay()">Exit Zen (Esc)</button></div>
     </div>
     <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-bottom:20px;">
       <div style="position:relative;width:136px;height:136px;flex-shrink:0;">
-        <svg width="136" height="136" viewBox="0 0 136 136">
-          <circle cx="68" cy="68" r="56" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="8"/>
-          <circle id="zenRingArc" cx="68" cy="68" r="56" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" transform="rotate(-90 68 68)" />
-        </svg>
+        <svg width="136" height="136" viewBox="0 0 136 136"><circle cx="68" cy="68" r="56" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="8"/><circle id="zenRingArc" cx="68" cy="68" r="56" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" transform="rotate(-90 68 68)" /></svg>
         <div id="zenClock" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;">00:25:00</div>
       </div>
       <div style="flex:1;min-width:220px;">
@@ -348,23 +301,20 @@ function openZenOverlay(taskId) {
         <div class="small" style="background:rgba(15,23,42,0.5);padding:8px 11px;border-radius:9px;border:1px solid rgba(255,255,255,0.14);">✅ <strong>Done when:</strong> ${esc(task.done_when)}</div>
       </div>
     </div>
-    <div class="form-field">
-      <label style="color:#94a3b8;">Live Session Scratchpad (auto-saves to task notes)</label>
-      <textarea id="zenNotes" rows="3" style="background:#0f172a;color:#f8fafc;border-color:rgba(148,163,184,0.28);" placeholder="Jot formulas or key insights...">${esc(task.notes)}</textarea>
-    </div>
+    <div class="form-field"><label style="color:#94a3b8;">Live Session Scratchpad</label><textarea id="zenNotes" rows="3" style="background:#0f172a;color:#f8fafc;border-color:rgba(148,163,184,0.28);" placeholder="Jot formulas or insights...">${esc(task.notes)}</textarea></div>
     <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:12px;">
       <button class="btn btn-glass" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerCancel').click();">Cancel Timer</button>
       <button class="btn btn-amber" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerPause').click();">⏸ Pause &amp; Save</button>
       <button class="btn btn-emerald" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerDone').click();">✓ Complete (+25 XP)</button>
     </div>
   `;
-  document.getElementById("zenBackdrop").classList.remove("hidden");
-  renderTimerBanner();
+  document.getElementById("zenBackdrop").classList.remove("hidden"); renderTimerBanner();
 }
 function saveZenNotes(id) { const t = state.db.tasks.find((x) => x.id === id), el = document.getElementById("zenNotes"); if (t && el) { t.notes = el.value; persist(); } }
 function closeZenOverlay() { state.zenOpen = false; document.getElementById("zenBackdrop").classList.add("hidden"); }
 
 function switchView(v) {
+  if (state.copilotTimer) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
   state.activeView = v;
   document.querySelectorAll(".nav-pill").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${v}`));
@@ -381,32 +331,75 @@ function renderActiveView() {
   else if (v === "career") renderCareer();
 }
 
-// Shared Micro-SVGs (self-contained defs)
+// Co-Pilot Live Streaming Mentor Terminal
+function streamCopilot(mode, instant = false) {
+  state.copilotMode = mode;
+  if (state.copilotTimer) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
+  const st = computeStats(), t = st.nextTask;
+  const textMap = {
+    plan: `> Analyzing Week ${String(st.currentWeek).padStart(2,"0")} telemetry... [${st.done}/${st.total} done · Pace ${st.pace}h/wk]\n• Priority Block: ${t ? t.topic : "Phase Exit Test"} (${Number(t?.planned_hrs || 1).toFixed(2)}h)\n• Proof Gate Rule: Do not skim—verify "${t ? t.done_when : "Exit criteria"}" in code.\n• Market Edge: Push weekly learnings to GitHub + 1 short LinkedIn insight.`,
+    apex: `> Apex vs Python Quick Diff (Phase ${st.currentPhase} Context):\n• Apex: List<Lead> rows = [SELECT Id, Status FROM Lead];\n• Python: leads = [r for r in csv.DictReader(f) if r["status"]]\n• Key Mindset: No semicolons, use dict/set O(1) lookups, catch specific ValueError/KeyError instead of bare except.`,
+    mock: `> Hiring Bar Check (Phase ${st.currentPhase} / Target ₹42–70 LPA):\nQ: "Why would a company hire a 3-YOE Salesforce Dev as an AI Engineer?"\n→ Answer: Most AI candidates fail on CRM permissions, sharing rules & dirty enterprise schemas. Pair that domain instinct with eval-backed Hybrid RAG + latency numbers.`,
+    audit: `> ₹42–70L Readiness Diagnostic:\n• Projects Shipped: ${st.prjDone}/4 (Need measured numbers: Hallucination % / Recall@5)\n• DSA Target: ${st.lcSolved}/150–200 (${st.overdue > 0 ? st.overdue + " overdue!" : "0 overdue ✓"})\n• SysDesign Mocked: ${st.sdDone}/18 | Brand Posts: ${state.db.marketing_weekly.posts || 0}`,
+  };
+  const msg = textMap[mode] || textMap.plan;
+  const el = document.getElementById("copilotOut");
+  if (!el) return;
+  document.querySelectorAll(".term-chip").forEach((b) => b.style.background = b.dataset.cmode === mode ? "rgba(56, 189, 248, 0.34)" : "");
+  if (instant) { el.innerHTML = `${esc(msg)}<span class="term-cursor"></span>`; return; }
+  let idx = 0;
+  el.innerHTML = `<span class="term-cursor"></span>`;
+  state.copilotTimer = setInterval(() => {
+    const cur = document.getElementById("copilotOut");
+    if (!cur) { clearInterval(state.copilotTimer); state.copilotTimer = null; return; }
+    idx = Math.min(msg.length, idx + 6);
+    cur.innerHTML = `${esc(msg.slice(0, idx))}<span class="term-cursor"></span>`;
+    if (idx >= msg.length) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
+  }, 16);
+}
+
+// Micro-SVGs
 function renderMiniRingSVG(pct, size = 38, strokeCol = "var(--primary)") {
-  const c = size / 2, r = (size / 2) - 4, circ = 2 * Math.PI * r;
-  const offset = circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
-  return `
-    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="flex-shrink:0;">
-      <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="3.5" />
-      <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${strokeCol}" stroke-width="3.5"
-        stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
-        transform="rotate(-90 ${c} ${c})" />
-      <text x="${c}" y="${c + 3}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="${size >= 44 ? 10 : 8.5}" font-weight="700" fill="var(--text)">${pct}%</text>
-    </svg>
-  `;
+  const c = size / 2, r = (size / 2) - 4, circ = 2 * Math.PI * r, offset = circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="flex-shrink:0;"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="3.5" /><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${strokeCol}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 ${c} ${c})" /><text x="${c}" y="${c + 3}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="${size>=44?10:8.5}" font-weight="700" fill="var(--text)">${pct}%</text></svg>`;
 }
 
 function renderArchFlowSVG(nodes) {
   return `
-    <div class="arch-strip">
-      <svg viewBox="0 0 420 44" style="width:100%;height:auto;display:block;">
-        <defs><linearGradient id="archG" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--emerald)"/></linearGradient></defs>
-        <line x1="65" y1="22" x2="355" y2="22" stroke="url(#archG)" stroke-width="2" stroke-dasharray="5,4" class="flow-line" />
-        ${nodes.map((n, idx) => {
-          const x = idx === 0 ? 4 : idx === 1 ? 148 : 292;
+    <div class="arch-strip"><svg viewBox="0 0 420 44" style="width:100%;height:auto;display:block;">
+      <defs><linearGradient id="archG" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--emerald)"/></linearGradient></defs>
+      <line x1="65" y1="22" x2="355" y2="22" stroke="url(#archG)" stroke-width="2" stroke-dasharray="5,4" class="flow-line" />
+      ${nodes.map((n, idx) => { const x = idx === 0 ? 4 : idx === 1 ? 148 : 292; return `<rect x="${x}" y="6" width="124" height="32" rx="8" fill="var(--surface-solid)" stroke="var(--border-strong)" stroke-width="1.2" /><text x="${x+62}" y="25" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">${esc(n)}</text>`; }).join("")}
+    </svg></div>
+  `;
+}
+
+function renderSkillGraphSVG(st) {
+  const nodes = [
+    { p: 1, x: 58, y: 52, title: "P1 Python/API" },
+    { p: 2, x: 185, y: 26, title: "P2 Classical ML" },
+    { p: 3, x: 320, y: 52, title: "P3 DL / LoRA" },
+    { p: 4, x: 458, y: 26, title: "P4 RAG / Evals" },
+    { p: 5, x: 595, y: 52, title: "P5 MLOps" },
+    { p: 6, x: 725, y: 26, title: "P6 ₹42-70L" },
+  ];
+  return `
+    <div class="constellation-box stagger" style="--i:1;">
+      <div class="section-bar" style="margin-bottom:6px;"><strong style="font-size:13px;">Interactive Dependency Skill Graph (Click any node to open Phase)</strong><span class="badge badge-blue mono">Signal Path: P1 → P6</span></div>
+      <svg viewBox="0 0 790 88" style="width:100%;min-width:600px;height:auto;display:block;">
+        <defs><linearGradient id="sgGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--emerald)"/></linearGradient></defs>
+        ${nodes.slice(0, -1).map((n, i) => {
+          const nxt = nodes[i + 1], mx = (n.x + nxt.x) / 2;
+          return `<path d="M ${n.x} ${n.y} C ${mx} ${n.y}, ${mx} ${nxt.y}, ${nxt.x} ${nxt.y}" fill="none" stroke="url(#sgGrad)" stroke-width="2.2" stroke-dasharray="6,5" class="flow-line" />`;
+        }).join("")}
+        ${nodes.map((n) => {
+          const ps = st.phaseStats[n.p], pct = ps.t ? Math.round((ps.d / ps.t) * 100) : 0, act = Number(state.rmPhase) === n.p;
           return `
-            <rect x="${x}" y="6" width="124" height="32" rx="8" fill="var(--surface-solid)" stroke="var(--border-strong)" stroke-width="1.2" />
-            <text x="${x + 62}" y="25" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">${esc(n)}</text>
+            <g style="cursor:pointer;" onclick="state.rmPhase=${n.p};state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';state.rmDay='ALL';state.rmWeek=state.db.weeks.find(w=>w.phase===${n.p}).week;renderRoadmap()">
+              <rect x="${n.x - 52}" y="${n.y - 20}" width="104" height="40" rx="11" fill="${act ? "var(--primary)" : "var(--surface-solid)"}" stroke="${act ? "var(--primary)" : "var(--border-strong)"}" stroke-width="${act ? 2 : 1.3}" />
+              <text x="${n.x}" y="${n.y - 2}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${act ? "#fff" : "var(--text)"}">${n.title}</text>
+              <text x="${n.x}" y="${n.y + 12}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="${act ? "#e0e7ff" : "var(--muted)"}">${ps.d}/${ps.t} (${pct}%)</text>
+            </g>
           `;
         }).join("")}
       </svg>
@@ -415,79 +408,44 @@ function renderArchFlowSVG(nodes) {
 }
 
 function cleanRowHTML(t, startStr, idx = 0) {
-  const dt = addDays(startStr, t.day_offset);
-  const isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
-  const cls = ["clean-row", "stagger"];
-  if (t.done) cls.push("is-done"); else if (isRunning) cls.push("is-running");
+  const dt = addDays(startStr, t.day_offset), isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
+  const cls = ["clean-row", "stagger"]; if (t.done) cls.push("is-done"); else if (isRunning) cls.push("is-running");
   const hrsMeta = t.actual_hrs != null ? `${Number(t.actual_hrs).toFixed(2)}h logged` : `${Number(t.planned_hrs).toFixed(2)}h plan`;
   return `
     <div class="${cls.join(" ")}" style="--i:${Math.min(idx, 10)};">
       <div class="row-left" onclick="openTaskDrawer(${t.id})">
         <button class="circle-check" title="${t.done ? "Mark pending" : "Mark done"}" onclick="event.stopPropagation();toggleTask(${t.id}, event)">${t.done ? "✓" : ""}</button>
-        <div class="row-text">
-          <div class="row-title">${esc(t.topic)}</div>
-          <div class="row-meta">
-            <span class="badge">${esc(t.category)}</span>
-            <span class="mono">${esc(t.day_name)} · ${dt}</span>
-            <span class="mono">${hrsMeta}</span>
-            ${t.notes ? `<span>📝 Note</span>` : ""}
-          </div>
-        </div>
+        <div class="row-text"><div class="row-title">${esc(t.topic)}</div><div class="row-meta"><span class="badge">${esc(t.category)}</span><span class="mono">${esc(t.day_name)} · ${dt}</span><span class="mono">${hrsMeta}</span>${t.notes ? `<span>📝 Note</span>` : ""}</div></div>
       </div>
-      <div class="row-actions">
-        ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="startTaskTimer(${t.id})">▶ Start</button>` : ""}
-        <button class="btn btn-outline btn-sm" onclick="openTaskDrawer(${t.id})">Details</button>
-      </div>
+      <div class="row-actions">${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="startTaskTimer(${t.id})">▶ Start</button>` : ""}<button class="btn btn-outline btn-sm" onclick="openTaskDrawer(${t.id})">Details</button></div>
     </div>
   `;
 }
 
 function renderRadarSVG(axes) {
   const cx = 96, cy = 92, maxR = 62, n = axes.length;
-  const pt = (idx, frac) => {
-    const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
-    return [cx + Math.cos(ang) * maxR * frac, cy + Math.sin(ang) * maxR * frac];
-  };
+  const pt = (idx, frac) => { const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / n; return [cx + Math.cos(ang) * maxR * frac, cy + Math.sin(ang) * maxR * frac]; };
   let svg = `<svg viewBox="0 0 192 184" style="width:100%;max-width:196px;height:auto;display:block;margin:0 auto;">`;
-  [0.33, 0.66, 1].forEach((r) => {
-    const poly = axes.map((_, i) => pt(i, r).map((v) => v.toFixed(1)).join(",")).join(" ");
-    svg += `<polygon points="${poly}" fill="none" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="${r<1?"2,2":"none"}" />`;
-  });
-  axes.forEach((ax, i) => {
-    const [ex, ey] = pt(i, 1), [lx, ly] = pt(i, 1.24);
-    svg += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">${esc(ax.short)}</text>`;
-  });
-  const dataPoly = axes.map((ax, i) => pt(i, Math.max(0.14, ax.pct / 100)).map((v) => v.toFixed(1)).join(",")).join(" ");
-  svg += `<polygon points="${dataPoly}" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="2" />`;
+  [0.33, 0.66, 1].forEach((r) => { svg += `<polygon points="${axes.map((_, i) => pt(i, r).map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="${r<1?"2,2":"none"}" />`; });
+  axes.forEach((ax, i) => { const [ex, ey] = pt(i, 1), [lx, ly] = pt(i, 1.24); svg += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--border)" stroke-width="1" /><text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">${esc(ax.short)}</text>`; });
+  svg += `<polygon points="${axes.map((ax, i) => pt(i, Math.max(0.14, ax.pct / 100)).map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="2" />`;
   axes.forEach((ax, i) => { const [dx, dy] = pt(i, Math.max(0.14, ax.pct / 100)); svg += `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="3.5" fill="var(--primary)" />`; });
-  svg += `</svg>`;
-  return svg;
+  return svg + `</svg>`;
 }
 
 function renderWeekBarSVG(wkNum) {
   const days = [];
-  for (let d = 1; d <= 7; d++) {
-    const dt = state.db.tasks.filter((t) => t.week === wkNum && t.day_in_week === d);
-    days.push({ label: ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][d - 1], p: dt.reduce((a, b) => a + b.planned_hrs, 0), a: dt.reduce((a, b) => a + (b.actual_hrs || 0), 0) });
-  }
-  const maxV = Math.max(4, ...days.map((x) => Math.max(x.p, x.a)));
-  const w = 440, h = 156, pL = 30, pB = 24, pT = 10, pR = 8, cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 13;
-  let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">`;
-  svg += `<defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--primary-2)"/></linearGradient></defs>`;
-  for (let i = 0; i <= 4; i++) {
-    const val = (maxV / 4) * i, y = pT + cH - (val / maxV) * cH;
-    svg += `<line x1="${pL}" y1="${y}" x2="${w - pR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3" />`;
-    svg += `<text x="${pL - 5}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${val.toFixed(1)}</text>`;
-  }
+  for (let d = 1; d <= 7; d++) { const dt = state.db.tasks.filter((t) => t.week === wkNum && t.day_in_week === d); days.push({ label: ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][d - 1], p: dt.reduce((a, b) => a + b.planned_hrs, 0), a: dt.reduce((a, b) => a + (b.actual_hrs || 0), 0) }); }
+  const maxV = Math.max(4, ...days.map((x) => Math.max(x.p, x.a))), w = 440, h = 156, pL = 30, pB = 24, pT = 10, pR = 8, cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 13;
+  let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;"><defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--primary-2)"/></linearGradient></defs>`;
+  for (let i = 0; i <= 4; i++) { const val = (maxV / 4) * i, y = pT + cH - (val / maxV) * cH; svg += `<line x1="${pL}" y1="${y}" x2="${w - pR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3" /><text x="${pL - 5}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${val.toFixed(1)}</text>`; }
   days.forEach((d, i) => {
     const cx = pL + i * slot + slot / 2, hp = (d.p / maxV) * cH, ha = (d.a / maxV) * cH;
     svg += `<rect x="${cx - bw - 1.5}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="4" fill="var(--chart-plan)" class="bar-rise"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
     svg += `<rect x="${cx + 1.5}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="url(#barGrad)" class="bar-rise"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
     svg += `<text x="${cx}" y="${h - 6}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${d.label}</text>`;
   });
-  svg += `</svg>`;
-  return svg;
+  return svg + `</svg>`;
 }
 
 function updatePaceForecast(val) {
@@ -516,17 +474,14 @@ function renderHeatmapHTML(st) {
   }
   return `
     <div class="surface-card stagger" style="margin-top:16px;--i:4;">
-      <div class="section-bar" style="margin-bottom:10px;">
-        <div><h3 class="section-title">Study Consistency Matrix (Weeks ${String(startWk).padStart(2,"0")}–${String(endWk).padStart(2,"0")})</h3><div class="small muted">Click any square to jump to that day · Best streak: ${st.bestStreak}d</div></div>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;">${[0,1,2,3].map((b) => `<button class="btn btn-sm ${state.heatBlock===b?"btn-primary":"btn-outline"}" onclick="state.heatBlock=${b};renderHub()">W${b*18+1}–${Math.min(72,(b+1)*18)}</button>`).join("")}</div>
-      </div>
+      <div class="section-bar" style="margin-bottom:10px;"><div><h3 class="section-title">Study Consistency Matrix (Weeks ${String(startWk).padStart(2,"0")}–${String(endWk).padStart(2,"0")})</h3><div class="small muted">Click any square to inspect tasks · Best streak: ${st.bestStreak}d</div></div><div style="display:flex;gap:4px;flex-wrap:wrap;">${[0,1,2,3].map((b) => `<button class="btn btn-sm ${state.heatBlock===b?"btn-primary":"btn-outline"}" onclick="state.heatBlock=${b};renderHub()">W${b*18+1}–${Math.min(72,(b+1)*18)}</button>`).join("")}</div></div>
       <div class="heatmap-grid">${cols}</div>
     </div>
   `;
 }
 
 // =========================================================================
-// VIEW 1: TODAY
+// VIEW 1: TODAY (BORDER-BEAM SPOTLIGHT + AI COPILOT TERMINAL + RADAR)
 // =========================================================================
 function renderHub() {
   const st = computeStats();
@@ -541,32 +496,42 @@ function renderHub() {
         <h1 class="page-h1">Week ${String(st.currentWeek).padStart(2,"0")}: ${esc(weeks.find(w=>w.week===st.currentWeek)?.theme || "")}</h1>
         <p class="page-lead">${esc(currPhaseInfo.name)} · Deliverable: ${esc(weeks.find(w=>w.week===st.currentWeek)?.deliverable || "")}</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-outline btn-sm" onclick="switchView('roadmap')">Browse 72 Weeks →</button>
-        <button class="btn btn-outline btn-sm" onclick="state.proveTab='gates';switchView('prove')">Phase ${st.currentPhase} Exit Test →</button>
-      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" onclick="switchView('roadmap')">Skill Graph &amp; Roadmap →</button><button class="btn btn-outline btn-sm" onclick="state.practiceTab='cards';switchView('practice')">3D Recall Arena →</button></div>
     </div>
 
     <div class="split-today">
       <div>
         ${spot ? `
-          <div class="spotlight-card stagger" style="--i:1;">
-            <div class="spot-top">
-              <span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span>
-              <span class="badge" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.24);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span>
-            </div>
-            <h2 class="spot-title">${esc(spot.topic)}</h2>
-            <p class="spot-desc">${esc(spot.description)}</p>
-            <div class="spot-verify"><strong>Done when:</strong> ${esc(spot.done_when)}</div>
-            <div class="spot-actions">
-              <button class="btn btn-white" onclick="startTaskTimer(${spot.id})">▶ Start Timer</button>
-              <button class="btn btn-glass" onclick="startTaskTimer(${spot.id}, 25)">🍅 25m Sprint</button>
-              <button class="btn btn-glass" onclick="openZenOverlay(${spot.id})">⛶ Zen Mode</button>
-              <button class="btn btn-emerald" onclick="toggleTask(${spot.id}, event)">✓ Mark Done</button>
-              <button class="btn btn-glass" onclick="openTaskDrawer(${spot.id})">Notes</button>
+          <div class="border-beam stagger" style="--i:1;">
+            <div class="spotlight-card">
+              <div class="spot-top"><span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span><span class="badge" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.24);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span></div>
+              <h2 class="spot-title">${esc(spot.topic)}</h2>
+              <p class="spot-desc">${esc(spot.description)}</p>
+              <div class="spot-verify"><strong>Done when:</strong> ${esc(spot.done_when)}</div>
+              <div class="spot-actions">
+                <button class="btn btn-white" onclick="startTaskTimer(${spot.id})">▶ Start Timer</button>
+                <button class="btn btn-glass" onclick="startTaskTimer(${spot.id}, 25)">🍅 25m Sprint</button>
+                <button class="btn btn-glass" onclick="openZenOverlay(${spot.id})">⛶ Zen Mode</button>
+                <button class="btn btn-emerald" onclick="toggleTask(${spot.id}, event)">✓ Mark Done</button>
+                <button class="btn btn-glass" onclick="openTaskDrawer(${spot.id})">Notes</button>
+              </div>
             </div>
           </div>
         ` : ""}
+
+        <div class="copilot-terminal stagger" style="--i:2;">
+          <div class="term-head">
+            <div class="term-dots"><span class="tdot" style="background:#ef4444;"></span><span class="tdot" style="background:#f59e0b;"></span><span class="tdot" style="background:#10b981;"></span><span>&gt;_ CareerCopilot AI Mentor</span></div>
+            <span class="small" style="color:#94a3b8;">Context: P${st.currentPhase} · W${String(st.currentWeek).padStart(2,"0")}</span>
+          </div>
+          <div class="term-output" id="copilotOut"></div>
+          <div class="term-prompts">
+            <button class="term-chip" data-cmode="plan" onclick="streamCopilot('plan')">⚡ Daily Battle Plan</button>
+            <button class="term-chip" data-cmode="apex" onclick="streamCopilot('apex')">🔁 Apex → Python Diff</button>
+            <button class="term-chip" data-cmode="mock" onclick="streamCopilot('mock')">🎤 Mock Pitch Q</button>
+            <button class="term-chip" data-cmode="audit" onclick="streamCopilot('audit')">💰 ₹42–70L Audit</button>
+          </div>
+        </div>
 
         <div class="section-bar"><h3 class="section-title">Remaining in Week ${String(st.currentWeek).padStart(2,"0")} (${remainingOpen.length})</h3><span class="small muted">Click any row for Inspector Drawer</span></div>
         <div class="clean-list" style="margin-bottom:16px;">
@@ -588,10 +553,7 @@ function renderHub() {
             <div class="mini-stat"><div class="mini-label">Logged</div><div class="mini-val mono">${st.aHrs.toFixed(1)}h</div></div>
             <div class="mini-stat"><div class="mini-label">Pace</div><div class="mini-val mono">${st.pace}h</div></div>
           </div>
-          <div class="radar-wrap">
-            ${renderRadarSVG(st.radarAxes)}
-            <div class="radar-legend">${st.radarAxes.map((ax) => `<div class="radar-leg-row"><span class="muted">${esc(ax.label)}</span><strong class="mono">${ax.pct}%</strong></div>`).join("")}</div>
-          </div>
+          <div class="radar-wrap">${renderRadarSVG(st.radarAxes)}<div class="radar-legend">${st.radarAxes.map((ax) => `<div class="radar-leg-row"><span class="muted">${esc(ax.label)}</span><strong class="mono">${ax.pct}%</strong></div>`).join("")}</div></div>
           <div class="forecast-box">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;"><strong>Velocity Forecaster</strong><span class="badge badge-blue mono" id="simHrsVal">${state.simHrs} hrs/wk</span></div>
             <input type="range" min="10" max="40" step="2" value="${state.simHrs}" oninput="updatePaceForecast(this.value)" aria-label="Simulate weekly study hours" />
@@ -606,19 +568,20 @@ function renderHub() {
 
         <div class="surface-card stagger" style="--i:4;">
           <h3 class="section-title" style="margin-bottom:8px;">Quick Actions</h3>
+          <div class="pulse-item"><span>3D Recall Flashcards</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='cards';switchView('practice')">${st.fcDone}/${FLASHCARDS.length} →</button></div>
           <div class="pulse-item"><span>LinkedIn Setup Checklist</span><button class="btn btn-outline btn-sm" onclick="state.careerTab='brand';switchView('career')">${st.chkDone}/8 →</button></div>
           <div class="pulse-item"><span>4 Hybrid Projects</span><button class="btn btn-outline btn-sm" onclick="state.proveTab='projects';switchView('prove')">${st.prjDone}/4 →</button></div>
-          <div class="pulse-item"><span>DSA &amp; 18 SysDesigns</span><button class="btn btn-outline btn-sm" onclick="switchView('practice')">${st.lcSolved} LC · ${st.sdDone}/18 →</button></div>
           <div class="pulse-item"><span>Compensation Ladder</span><span class="mono"><strong>₹${settings.floor_lpa}–30L</strong> → <strong>₹${settings.target_lpa}–${settings.stretch_lpa}L</strong></span></div>
         </div>
       </div>
     </div>
   `;
   updatePaceForecast(state.simHrs);
+  streamCopilot(state.copilotMode, true);
 }
 
 // =========================================================================
-// VIEW 2: ROADMAP COCKPIT (METRO PIPELINE + WEEK SPARK + LIST OR DND KANBAN)
+// VIEW 2: ROADMAP (INTERACTIVE SKILL GRAPH + METRO RAIL + DND KANBAN)
 // =========================================================================
 function onKanbanDragStart(ev, id) { state.dragTaskId = id; ev.dataTransfer.effectAllowed = "move"; }
 function onKanbanDrop(ev, targetDayNum) {
@@ -662,20 +625,17 @@ function renderRoadmap() {
         <h1 style="margin:4px 0;font-size:22px;color:#fff;">${esc(pObj.name)} (${esc(pObj.weeks)})</h1>
         <p style="margin:0;font-size:13px;color:#e2e8f0;">${esc(pObj.goal)}</p>
       </div>
-      <div style="display:flex;align-items:center;gap:14px;">
-        <div style="text-align:right;"><div class="small" style="color:#a5f3fc;">Phase Completion</div><strong class="mono" style="font-size:20px;">${pStat.d}/${pStat.t} (${pPct}%)</strong></div>
-      </div>
+      <div style="text-align:right;"><div class="small" style="color:#a5f3fc;">Phase Completion</div><strong class="mono" style="font-size:20px;">${pStat.d}/${pStat.t} (${pPct}%)</strong></div>
     </div>
 
-    <div class="metro-rail stagger" style="--i:1;">
+    ${renderSkillGraphSVG(st)}
+
+    <div class="metro-rail stagger" style="--i:2;">
       ${[1,2,3,4,5,6].map((p) => {
         const ps = st.phaseStats[p], pct = ps.t ? Math.round((ps.d / ps.t) * 100) : 0, info = phases[String(p)], act = !isSearching && Number(state.rmPhase) === p;
         return `
           <button class="metro-node ${act?"active":""}" onclick="state.rmPhase=${p};state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';state.rmDay='ALL';state.rmWeek=state.db.weeks.find(w=>w.phase===${p}).week;renderRoadmap()">
-            <div class="metro-top">
-              <span class="badge ${act?"badge-blue":""} mono">P${p}</span>
-              ${renderMiniRingSVG(pct, 36, pct===100 ? "var(--emerald)" : "var(--primary)")}
-            </div>
+            <div class="metro-top"><span class="badge ${act?"badge-blue":""} mono">P${p}</span>${renderMiniRingSVG(pct, 36, pct===100?"var(--emerald)":"var(--primary)")}</div>
             <div class="metro-title">${esc(info.name.replace(/^Phase \d+:\s*/, ""))}</div>
             <div class="small muted mono">${esc(info.weeks)} · ${ps.d}/${ps.t}</div>
           </button>
@@ -683,7 +643,7 @@ function renderRoadmap() {
       }).join("")}
     </div>
 
-    <div class="toolbar stagger" style="--i:2;">
+    <div class="toolbar stagger" style="--i:3;">
       <input type="text" class="grow" id="rmQ" placeholder="Search across all 72 weeks (Agentforce, RAG, Karpathy, SHAP)..." value="${esc(state.rmQ)}" />
       <select id="rmCat"><option value="ALL">All Categories</option>${cats.map((c) => `<option value="${esc(c)}" ${state.rmCat===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
       <select id="rmStat"><option value="ALL" ${state.rmStat==="ALL"?"selected":""}>All Status</option><option value="Today" ${state.rmStat==="Today"?"selected":""}>Today</option><option value="Pending" ${state.rmStat==="Pending"?"selected":""}>Pending</option><option value="Done" ${state.rmStat==="Done"?"selected":""}>Done</option></select>
@@ -697,7 +657,7 @@ function renderRoadmap() {
     </div>
 
     ${!isSearching ? `
-      <div class="week-pills-wrap stagger" style="--i:3;">
+      <div class="week-pills-wrap">
         ${phaseWeeks.map((w) => {
           const wt = tasks.filter((x) => x.week === w.week), wd = wt.filter((x) => x.done).length, allDone = wt.length > 0 && wd === wt.length;
           return `<button class="week-pill ${Number(state.rmWeek)===w.week?"active":""} ${allDone?"is-complete":""}" onclick="state.rmWeek=${w.week};state.rmDay='ALL';renderRoadmap()">W${String(w.week).padStart(2,"0")} (${wd}/${wt.length})</button>`;
@@ -705,7 +665,7 @@ function renderRoadmap() {
       </div>
 
       ${wm ? `
-        <div class="surface-card stagger" style="margin-bottom:14px;--i:4;">
+        <div class="surface-card" style="margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
             <div>
               <span class="badge badge-blue" style="margin-bottom:6px;">${esc(wm.phase_name)}</span>
@@ -727,12 +687,8 @@ function renderRoadmap() {
                 <div class="kanban-col-head"><span>Day ${dNum} · ${lbl}</span><span class="mono muted">${dn}/${dTasks.length}</span></div>
                 ${dTasks.map((t) => `
                   <div class="kanban-card ${t.done?"is-done":""}" draggable="true" ondragstart="onKanbanDragStart(event, ${t.id})" onclick="openTaskDrawer(${t.id})">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-                      <span class="badge">${esc(t.category)}</span>
-                      <button class="circle-check" style="width:18px;height:18px;font-size:10px;${t.done?"background:var(--emerald);border-color:transparent;color:#fff;":""}" onclick="event.stopPropagation();toggleTask(${t.id}, event)">${t.done?"✓":""}</button>
-                    </div>
-                    <div style="font-size:12.5px;font-weight:700;line-height:1.3;">${esc(t.topic)}</div>
-                    <div class="small mono muted">${Number(t.planned_hrs).toFixed(1)}h</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;"><span class="badge">${esc(t.category)}</span><button class="circle-check" style="width:18px;height:18px;font-size:10px;${t.done?"background:var(--emerald);border-color:transparent;color:#fff;":""}" onclick="event.stopPropagation();toggleTask(${t.id}, event)">${t.done?"✓":""}</button></div>
+                    <div style="font-size:12.5px;font-weight:700;line-height:1.3;">${esc(t.topic)}</div><div class="small mono muted">${Number(t.planned_hrs).toFixed(1)}h</div>
                   </div>
                 `).join("")}
               </div>
@@ -740,10 +696,7 @@ function renderRoadmap() {
           }).join("")}
         </div>
       ` : `
-        <div class="day-tabs-wrap">
-          <button class="day-tab ${state.rmDay==="ALL"?"active":""}" onclick="state.rmDay='ALL';renderRoadmap()">All 7 Days</button>
-          ${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((lbl, idx) => `<button class="day-tab ${Number(state.rmDay)===idx+1?"active":""}" onclick="state.rmDay='${idx+1}';renderRoadmap()">Day ${idx+1} · ${lbl}</button>`).join("")}
-        </div>
+        <div class="day-tabs-wrap"><button class="day-tab ${state.rmDay==="ALL"?"active":""}" onclick="state.rmDay='ALL';renderRoadmap()">All 7 Days</button>${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((lbl, idx) => `<button class="day-tab ${Number(state.rmDay)===idx+1?"active":""}" onclick="state.rmDay='${idx+1}';renderRoadmap()">Day ${idx+1} · ${lbl}</button>`).join("")}</div>
         <div class="clean-list">${filtered.map((t, idx) => cleanRowHTML(t, st.startStr, idx)).join("")}</div>
       `}
     ` : `
@@ -754,31 +707,25 @@ function renderRoadmap() {
 
   document.getElementById("rmCat").onchange = (e) => { state.rmCat = e.target.value; renderRoadmap(); };
   document.getElementById("rmStat").onchange = (e) => { state.rmStat = e.target.value; renderRoadmap(); };
-  const qEl = document.getElementById("rmQ");
-  qEl.oninput = (e) => { state.rmQ = e.target.value; clearTimeout(window._rQ); window._rQ = setTimeout(renderRoadmap, 200); };
+  const qEl = document.getElementById("rmQ"); qEl.oninput = (e) => { state.rmQ = e.target.value; clearTimeout(window._rQ); window._rQ = setTimeout(renderRoadmap, 200); };
   if (activeId === "rmQ" && selStart != null) { qEl.focus(); qEl.setSelectionRange(selStart, selStart); }
   document.getElementById("rmReset").onclick = () => { state.rmQ = ""; state.rmCat = "ALL"; state.rmStat = "ALL"; state.rmDay = "ALL"; state.rmWeek = st.currentWeek; state.rmPhase = st.currentPhase; renderRoadmap(); };
 }
 
 // =========================================================================
-// VIEW 3: BUILD & PROVE (SYSTEM ARCHITECTURE LAB + CERTS DECK + EXIT VAULT)
+// VIEW 3: BUILD & PROVE
 // =========================================================================
 function renderProve() {
   const { projects, certifications, phases, proof_passed } = state.db;
-  const st = computeStats();
-  const gatesPassed = [1,2,3,4,5,6].filter((p) => phases[String(p)].proof_test.every((_, idx) => proof_passed[`p${p}_${idx}`])).length;
+  const st = computeStats(), gatesPassed = [1,2,3,4,5,6].filter((p) => phases[String(p)].proof_test.every((_, idx) => proof_passed[`p${p}_${idx}`])).length;
 
   document.getElementById("view-prove").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div>
-        <span class="spot-eyebrow">PORTFOLIO &amp; PROOF LAB</span>
-        <h1 style="margin:4px 0;font-size:22px;color:#fff;">Build &amp; Prove Mastery Studio</h1>
-        <p style="margin:0;font-size:13px;color:#e2e8f0;">Measured numbers + live systems win ₹42–70 LPA offers. Prove every phase before moving on.</p>
-      </div>
+      <div><span class="spot-eyebrow">PORTFOLIO &amp; PROOF LAB</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Build &amp; Prove Mastery Studio</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Measured numbers + live systems win ₹42–70 LPA offers.</p></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Projects</div><div class="mini-val mono" style="color:#fff;">${st.prjDone}/4</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Certs</div><div class="mini-val mono" style="color:#fff;">${st.certsDone}/4</div></div>
-        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Gates Cleared</div><div class="mini-val mono" style="color:#fff;">${gatesPassed}/6</div></div>
+        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Gates</div><div class="mini-val mono" style="color:#fff;">${gatesPassed}/6</div></div>
       </div>
     </div>
 
@@ -797,24 +744,15 @@ function renderProve() {
           return `
             <div class="surface-card stagger" style="--i:${idx+1};display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
               <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-                  <span class="badge badge-blue mono">ARCHITECTURE 0${idx+1} · ${esc(p.phase)}</span>
-                  <span class="badge ${bCls}">${esc(p.status)}</span>
-                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;"><span class="badge badge-blue mono">ARCHITECTURE 0${idx+1} · ${esc(p.phase)}</span><span class="badge ${bCls}">${esc(p.status)}</span></div>
                 <h3 style="margin:0 0 8px;font-size:17px;">${esc(p.name)}</h3>
                 ${renderArchFlowSVG(flow)}
                 <div class="small muted" style="margin-bottom:8px;"><strong>Stack:</strong> ${esc(p.stack)}</div>
                 <div class="small" style="margin-bottom:10px;">${esc(p.proof_focus)}</div>
-                <div class="copy-box" style="margin-bottom:10px;">
-                  <div class="small"><strong>🎯 Target Eval:</strong> ${esc(p.target_metric)}</div>
-                  ${p.actual_metric ? `<div class="small" style="margin-top:4px;color:var(--emerald-text);"><strong>📈 Measured Actual:</strong> ${esc(p.actual_metric)}</div>` : ""}
-                </div>
+                <div class="copy-box" style="margin-bottom:10px;"><div class="small"><strong>🎯 Target Eval:</strong> ${esc(p.target_metric)}</div>${p.actual_metric ? `<div class="small" style="margin-top:4px;color:var(--emerald-text);"><strong>📈 Measured Actual:</strong> ${esc(p.actual_metric)}</div>` : ""}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">${checks.map(([lbl, ok]) => `<span class="badge ${ok?"badge-green":""}">${ok?"●":"○"} ${lbl}</span>`).join("")}</div>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
-                <div class="small">${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : '<span class="muted">Repo pending</span>'}${p.demo_url ? ` · <a href="${esc(p.demo_url)}" target="_blank">Demo ↗</a>` : ""}${p.article_url ? ` · <a href="${esc(p.article_url)}" target="_blank">Article ↗</a>` : ""}</div>
-                <button class="btn btn-primary btn-sm" onclick="openProjectModal('${esc(p.id)}')">Update Metrics</button>
-              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border);"><div class="small">${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : '<span class="muted">Repo pending</span>'}${p.demo_url ? ` · <a href="${esc(p.demo_url)}" target="_blank">Demo ↗</a>` : ""}${p.article_url ? ` · <a href="${esc(p.article_url)}" target="_blank">Article ↗</a>` : ""}</div><button class="btn btn-primary btn-sm" onclick="openProjectModal('${esc(p.id)}')">Update Metrics</button></div>
             </div>
           `;
         }).join("")}
@@ -826,14 +764,7 @@ function renderProve() {
           const pct = c.status === "Certified" ? 100 : c.status === "Booked" ? 75 : c.status === "Studying" ? 40 : 0;
           return `
             <div class="surface-card stagger" style="--i:${idx+1};display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-                  <span class="badge ${b}">${esc(c.priority)}</span>
-                  <div style="display:flex;align-items:center;gap:8px;"><span class="small muted mono">${esc(c.target_phase)}</span>${renderMiniRingSVG(pct, 36, pct===100?"var(--emerald)":"var(--primary)")}</div>
-                </div>
-                <h3 style="margin:0 0 6px;font-size:16px;">${esc(c.name)}</h3>
-                <p class="small muted" style="margin:0;">${esc(c.why)}</p>
-              </div>
+              <div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span class="badge ${b}">${esc(c.priority)}</span><div style="display:flex;align-items:center;gap:8px;"><span class="small muted mono">${esc(c.target_phase)}</span>${renderMiniRingSVG(pct, 36, pct===100?"var(--emerald)":"var(--primary)")}</div></div><h3 style="margin:0 0 6px;font-size:16px;">${esc(c.name)}</h3><p class="small muted" style="margin:0;">${esc(c.why)}</p></div>
               <select onchange="updateCertStatus('${esc(c.id)}', this.value)">${["Not started","Studying","Booked","Certified","Skipped"].map((s)=>`<option value="${s}" ${c.status===s?"selected":""}>${s}</option>`).join("")}</select>
             </div>
           `;
@@ -842,20 +773,11 @@ function renderProve() {
     ` : `
       <div class="grid-2">
         ${[1,2,3,4,5,6].map((p) => {
-          const ph = phases[String(p)], checkedCount = ph.proof_test.filter((_, idx) => proof_passed[`p${p}_${idx}`]).length;
-          const pct = Math.round((checkedCount / ph.proof_test.length) * 100), allPass = checkedCount === ph.proof_test.length;
+          const ph = phases[String(p)], checkedCount = ph.proof_test.filter((_, idx) => proof_passed[`p${p}_${idx}`]).length, pct = Math.round((checkedCount / ph.proof_test.length) * 100), allPass = checkedCount === ph.proof_test.length;
           return `
             <div class="surface-card stagger" style="--i:${p};">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
-                <div><h3 style="margin:0;font-size:15.5px;">${allPass ? "🔓" : "🔒"} ${esc(ph.name)}</h3><div class="small muted">${esc(ph.weeks)} · ${esc(ph.goal)}</div></div>
-                ${renderMiniRingSVG(pct, 44, allPass ? "var(--emerald)" : "var(--primary)")}
-              </div>
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                ${ph.proof_test.map((pt, idx) => {
-                  const key = `p${p}_${idx}`, ok = !!proof_passed[key];
-                  return `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${ok?"checked":""} onchange="toggleProof('${key}', event)" /><span style="${ok?"text-decoration:line-through;color:var(--muted);":""}">${esc(pt)}</span></label>`;
-                }).join("")}
-              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;"><div><h3 style="margin:0;font-size:15.5px;">${allPass ? "🔓" : "🔒"} ${esc(ph.name)}</h3><div class="small muted">${esc(ph.weeks)} · ${esc(ph.goal)}</div></div>${renderMiniRingSVG(pct, 44, allPass ? "var(--emerald)" : "var(--primary)")}</div>
+              <div style="display:flex;flex-direction:column;gap:8px;">${ph.proof_test.map((pt, idx) => { const key = `p${p}_${idx}`, ok = !!proof_passed[key]; return `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${ok?"checked":""} onchange="toggleProof('${key}', event)" /><span style="${ok?"text-decoration:line-through;color:var(--muted);":""}">${esc(pt)}</span></label>`; }).join("")}</div>
             </div>
           `;
         }).join("")}
@@ -868,162 +790,95 @@ function updateCertStatus(id, val) { const c = state.db.certifications.find((x) 
 function toggleProof(key, ev) { state.db.proof_passed[key] = !state.db.proof_passed[key]; if (state.db.proof_passed[key] && ev) burstConfetti(ev.clientX, ev.clientY); persist(); renderProve(); }
 
 // =========================================================================
-// VIEW 4: PRACTICE (DIFFICULTY DONUT + PATTERN MATRIX + 18 WAR-ROOM CARDS)
+// VIEW 4: PRACTICE (LEETCODE + 18 SYSDESIGN + 3D PERSPECTIVE FLASHCARDS)
 // =========================================================================
 function renderDifficultyDonutSVG(leetcode) {
   const isSol = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
-  const e = leetcode.filter((r) => isSol(r) && r.difficulty === "Easy").length;
-  const m = leetcode.filter((r) => isSol(r) && r.difficulty === "Medium").length;
-  const h = leetcode.filter((r) => isSol(r) && r.difficulty === "Hard").length;
-  const tot = Math.max(1, e + m + h), r = 34, c = 2 * Math.PI * r;
-  const eLen = (e / tot) * c, mLen = (m / tot) * c, hLen = (h / tot) * c;
-  return `
-    <div style="display:flex;align-items:center;gap:14px;">
-      <svg width="86" height="86" viewBox="0 0 86 86" style="flex-shrink:0;">
-        <circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="9"/>
-        ${e > 0 ? `<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--emerald)" stroke-width="9" stroke-dasharray="${eLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 43 43)"/>` : ""}
-        ${m > 0 ? `<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--amber)" stroke-width="9" stroke-dasharray="${mLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-eLen).toFixed(1)}" transform="rotate(-90 43 43)"/>` : ""}
-        ${h > 0 ? `<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--red)" stroke-width="9" stroke-dasharray="${hLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-(eLen + mLen)).toFixed(1)}" transform="rotate(-90 43 43)"/>` : ""}
-        <text x="43" y="47" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="14" font-weight="800" fill="var(--text)">${e + m + h}</text>
-      </svg>
-      <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;">
-        <span>🟢 Easy: <strong class="mono">${e}</strong></span>
-        <span>🟠 Medium: <strong class="mono">${m}</strong></span>
-        <span>🔴 Hard: <strong class="mono">${h}</strong></span>
-      </div>
-    </div>
-  `;
+  const e = leetcode.filter((r) => isSol(r) && r.difficulty === "Easy").length, m = leetcode.filter((r) => isSol(r) && r.difficulty === "Medium").length, h = leetcode.filter((r) => isSol(r) && r.difficulty === "Hard").length;
+  const tot = Math.max(1, e + m + h), r = 34, c = 2 * Math.PI * r, eLen = (e / tot) * c, mLen = (m / tot) * c, hLen = (h / tot) * c;
+  return `<div style="display:flex;align-items:center;gap:14px;"><svg width="86" height="86" viewBox="0 0 86 86" style="flex-shrink:0;"><circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="9"/>${e>0?`<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--emerald)" stroke-width="9" stroke-dasharray="${eLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 43 43)"/>`:""}${m>0?`<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--amber)" stroke-width="9" stroke-dasharray="${mLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-eLen).toFixed(1)}" transform="rotate(-90 43 43)"/>`:""}${h>0?`<circle cx="43" cy="43" r="${r}" fill="none" stroke="var(--red)" stroke-width="9" stroke-dasharray="${hLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-(eLen+mLen)).toFixed(1)}" transform="rotate(-90 43 43)"/>`:""}<text x="43" y="47" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="14" font-weight="800" fill="var(--text)">${e+m+h}</text></svg><div style="display:flex;flex-direction:column;gap:4px;font-size:12px;"><span>🟢 Easy: <strong class="mono">${e}</strong></span><span>🟠 Medium: <strong class="mono">${m}</strong></span><span>🔴 Hard: <strong class="mono">${h}</strong></span></div></div>`;
+}
+
+function toggleFlashcardMastered(id, ev) {
+  const m = state.db.flashcards_mastered || {};
+  m[id] = !m[id];
+  state.db.flashcards_mastered = m;
+  if (m[id]) { if (ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY); toast("✓ Card mastered! +10 XP"); }
+  persist(); refreshAll();
 }
 
 function renderPractice() {
-  const { leetcode, dsa_patterns, sysdesign } = state.db;
-  const todayStr = isoToday();
-  const isSolved = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
-  const revStat = (r) => {
-    if (!isSolved(r)) return "Pending";
-    if (r.revisited === "Yes") return "Revised";
-    if (!r.date) return "Add Date";
-    if (r.revisit_date < todayStr) return "OVERDUE";
-    if (r.revisit_date === todayStr) return "DUE TODAY";
-    return "Scheduled";
-  };
-
+  const { leetcode, dsa_patterns, sysdesign, flashcards_mastered } = state.db;
+  const todayStr = isoToday(), isSolved = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
+  const revStat = (r) => !isSolved(r) ? "Pending" : r.revisited === "Yes" ? "Revised" : !r.date ? "Add Date" : r.revisit_date < todayStr ? "OVERDUE" : r.revisit_date === todayStr ? "DUE TODAY" : "Scheduled";
   const solvedRows = leetcode.filter(isSolved), overdueList = leetcode.filter((r) => ["OVERDUE", "DUE TODAY"].includes(revStat(r)));
   const avgMins = solvedRows.filter((r) => r.time_min).length ? Math.round(solvedRows.reduce((a, b) => a + (b.time_min || 0), 0) / solvedRows.filter((r) => r.time_min).length) : 0;
-  const f = state.dsaFilter;
-  const patCards = dsa_patterns.map((p) => {
-    const rows = leetcode.filter((r) => r.pattern === p), sol = rows.filter(isSolved).length;
-    return { p, tot: rows.length, sol, pct: rows.length ? Math.round((sol / rows.length) * 100) : 0 };
-  });
+  const f = state.dsaFilter, patCards = dsa_patterns.map((p) => { const rows = leetcode.filter((r) => r.pattern === p), sol = rows.filter(isSolved).length; return { p, tot: rows.length, sol, pct: rows.length ? Math.round((sol / rows.length) * 100) : 0 }; });
+  const filteredLC = leetcode.filter((r) => (f.pattern === "ALL" || r.pattern === f.pattern) && (f.diff === "ALL" || r.difficulty === f.diff) && (f.status === "ALL" || (f.status === "Solved" ? isSolved(r) : f.status === "Pending" ? !isSolved(r) : ["OVERDUE", "DUE TODAY"].includes(revStat(r)))) && (!f.q || r.problem.toLowerCase().includes(f.q.toLowerCase())));
 
-  const filteredLC = leetcode.filter((r) => {
-    if (f.pattern !== "ALL" && r.pattern !== f.pattern) return false;
-    if (f.diff !== "ALL" && r.difficulty !== f.diff) return false;
-    const rs = revStat(r);
-    if (f.status === "Solved" && !isSolved(r)) return false;
-    if (f.status === "Pending" && isSolved(r)) return false;
-    if (f.status === "Overdue" && !["OVERDUE", "DUE TODAY"].includes(rs)) return false;
-    if (f.q && !r.problem.toLowerCase().includes(f.q.toLowerCase())) return false;
-    return true;
-  });
+  const deck = FLASHCARDS.filter((c) => state.cardCat === "ALL" || c.cat === state.cardCat);
+  const safeIdx = ((state.cardIdx % deck.length) + deck.length) % deck.length;
+  const curCard = deck[safeIdx];
+  const cardMastered = !!(flashcards_mastered && flashcards_mastered[curCard.id]);
+  const totalMastered = Object.values(flashcards_mastered || {}).filter(Boolean).length;
 
   document.getElementById("view-practice").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div>
-        <span class="spot-eyebrow">INTERVIEW WAR ROOM · 150–200 DSA + 18 SYSTEM DESIGNS</span>
-        <h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; System Architecture Telemetry</h1>
-        <p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern-based speed + 6-pillar LLM &amp; Hybrid ML trade-off drills.</p>
-      </div>
+      <div><span class="spot-eyebrow">INTERVIEW WAR ROOM · DSA + 18 SYSTEM DESIGNS + 3D RECALL</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; Active Recall Arena</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern speed, 6-pillar LLM system drills &amp; interactive 3D theory flashcards.</p></div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Solved</div><div class="mini-val mono" style="color:#fff;">${solvedRows.length}/200</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">SysDesigns</div><div class="mini-val mono" style="color:#fff;">${sysdesign.filter(x=>x.practiced==="Yes").length}/18</div></div>
+        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Recall</div><div class="mini-val mono" style="color:#fff;">${totalMastered}/${FLASHCARDS.length}</div></div>
       </div>
     </div>
 
     <div class="seg-bar">
-      <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${solvedRows.length} / 150–200 Target)</button>
+      <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${solvedRows.length} / 200)</button>
       <button class="seg-btn ${state.practiceTab==="sys"?"active":""}" onclick="state.practiceTab='sys';renderPractice()">📐 18 Architecture Blueprints (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
+      <button class="seg-btn ${state.practiceTab==="cards"?"active":""}" onclick="state.practiceTab='cards';renderPractice()">🃏 3D Flashcard Arena (${totalMastered}/${FLASHCARDS.length})</button>
     </div>
 
     ${state.practiceTab === "dsa" ? `
       <div class="grid-3 stagger" style="--i:1;margin-bottom:16px;">
         <div class="surface-card">${renderDifficultyDonutSVG(leetcode)}</div>
-        <div class="surface-card" style="display:flex;flex-direction:column;justify-content:center;">
-          <div class="mini-label">Spaced Repetition Health (+7d)</div>
-          <div class="mini-val mono" style="margin:6px 0;color:${overdueList.length>0?"var(--red)":"var(--emerald)"};">${overdueList.length > 0 ? `${overdueList.length} Due Now` : "100% Caught Up ✓"}</div>
-          ${overdueList.length > 0 ? `<button class="btn btn-danger btn-sm" onclick="state.dsaFilter.status='Overdue';renderPractice()">Filter Overdue</button>` : `<span class="small muted">Revisit every solved problem after 7 days.</span>`}
-        </div>
-        <div class="surface-card" style="display:flex;flex-direction:column;justify-content:center;">
-          <div class="mini-label">Average Solve Time</div>
-          <div class="mini-val mono" style="margin:6px 0;">${avgMins ? `${avgMins} mins` : "—"}</div>
-          <span class="small muted">Goal: Easy ≤15m · Medium ≤30m</span>
-        </div>
+        <div class="surface-card" style="display:flex;flex-direction:column;justify-content:center;"><div class="mini-label">Spaced Repetition Health (+7d)</div><div class="mini-val mono" style="margin:6px 0;color:${overdueList.length>0?"var(--red)":"var(--emerald)"};">${overdueList.length > 0 ? `${overdueList.length} Due Now` : "100% Caught Up ✓"}</div>${overdueList.length > 0 ? `<button class="btn btn-danger btn-sm" onclick="state.dsaFilter.status='Overdue';renderPractice()">Filter Overdue</button>` : `<span class="small muted">Revisit every solved problem after 7 days.</span>`}</div>
+        <div class="surface-card" style="display:flex;flex-direction:column;justify-content:center;"><div class="mini-label">Average Solve Time</div><div class="mini-val mono" style="margin:6px 0;">${avgMins ? `${avgMins} mins` : "—"}</div><span class="small muted">Goal: Easy ≤15m · Medium ≤30m</span></div>
       </div>
-
-      <div class="pattern-grid stagger" style="--i:2;">
-        ${patCards.map((x) => `
-          <div class="pattern-tile ${f.pattern === x.p ? "active" : ""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderPractice();">
-            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:5px;"><span>${esc(x.p)}</span><span class="mono">${x.sol}/${x.tot}</span></div>
-            <div class="progress-track"><div class="progress-fill ${x.pct===100?"is-done":""}" style="width:${x.pct}%"></div></div>
-          </div>
-        `).join("")}
-      </div>
-
-      <div class="toolbar">
-        <select id="dfPat"><option value="ALL">All 16 Patterns</option>${dsa_patterns.map(p=>`<option value="${esc(p)}" ${f.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select>
-        <select id="dfDiff"><option value="ALL">All Diff</option>${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${f.diff===d?"selected":""}>${d}</option>`).join("")}</select>
-        <select id="dfStat"><option value="ALL" ${f.status==="ALL"?"selected":""}>All (${leetcode.length})</option><option value="Pending" ${f.status==="Pending"?"selected":""}>Pending</option><option value="Solved" ${f.status==="Solved"?"selected":""}>Solved</option><option value="Overdue" ${f.status==="Overdue"?"selected":""}>Due/Overdue</option></select>
-        <input type="text" class="grow" id="dfQ" placeholder="Search problem..." value="${esc(f.q)}" />
-        <button class="btn btn-primary btn-sm" onclick="openLCModal(null)">+ Add Problem</button>
-      </div>
-
-      <div class="surface-card table-wrap">
-        <table class="clean-table">
-          <thead><tr><th>Problem</th><th>Pattern</th><th>Diff</th><th>Solved</th><th>Time</th><th>Revisit (+7d)</th><th>Key Idea</th><th>Action</th></tr></thead>
-          <tbody>
-            ${filteredLC.map((r) => {
-              const rs = revStat(r), dCls = r.difficulty === "Easy" ? "badge-green" : r.difficulty === "Medium" ? "badge-amber" : "badge-red";
-              const rCls = rs === "OVERDUE" ? "badge-red" : rs === "DUE TODAY" ? "badge-amber" : rs === "Revised" ? "badge-green" : "badge";
-              return `
-                <tr>
-                  <td><strong>${esc(r.problem)}</strong></td><td><span class="badge">${esc(r.pattern)}</span></td><td><span class="badge ${dCls}">${esc(r.difficulty)}</span></td>
-                  <td>${isSolved(r) ? `<span class="badge badge-green">${esc(r.solved_alone)}</span>` : '<span class="muted small">Pending</span>'}</td>
-                  <td class="mono">${r.time_min ? `${r.time_min}m` : "—"}</td>
-                  <td class="mono">${r.revisit_date || "—"} ${isSolved(r) ? `<div><span class="badge ${rCls}">${rs}</span></div>` : ""}</td>
-                  <td class="small">${esc(r.key_idea || "—")}</td>
-                  <td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button> ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs) ? `<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>` : ""}</td>
-                </tr>
-              `;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>
+      <div class="pattern-grid stagger" style="--i:2;">${patCards.map((x) => `<div class="pattern-tile ${f.pattern===x.p?"active":""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderPractice();"><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:5px;"><span>${esc(x.p)}</span><span class="mono">${x.sol}/${x.tot}</span></div><div class="progress-track"><div class="progress-fill ${x.pct===100?"is-done":""}" style="width:${x.pct}%"></div></div></div>`).join("")}</div>
+      <div class="toolbar"><select id="dfPat"><option value="ALL">All 16 Patterns</option>${dsa_patterns.map(p=>`<option value="${esc(p)}" ${f.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select><select id="dfDiff"><option value="ALL">All Diff</option>${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${f.diff===d?"selected":""}>${d}</option>`).join("")}</select><select id="dfStat"><option value="ALL" ${f.status==="ALL"?"selected":""}>All (${leetcode.length})</option><option value="Pending" ${f.status==="Pending"?"selected":""}>Pending</option><option value="Solved" ${f.status==="Solved"?"selected":""}>Solved</option><option value="Overdue" ${f.status==="Overdue"?"selected":""}>Due/Overdue</option></select><input type="text" class="grow" id="dfQ" placeholder="Search problem..." value="${esc(f.q)}" /><button class="btn btn-primary btn-sm" onclick="openLCModal(null)">+ Add Problem</button></div>
+      <div class="surface-card table-wrap"><table class="clean-table"><thead><tr><th>Problem</th><th>Pattern</th><th>Diff</th><th>Solved</th><th>Time</th><th>Revisit (+7d)</th><th>Key Idea</th><th>Action</th></tr></thead><tbody>${filteredLC.map((r) => { const rs = revStat(r), dCls = r.difficulty==="Easy"?"badge-green":r.difficulty==="Medium"?"badge-amber":"badge-red", rCls = rs==="OVERDUE"?"badge-red":rs==="DUE TODAY"?"badge-amber":rs==="Revised"?"badge-green":"badge"; return `<tr><td><strong>${esc(r.problem)}</strong></td><td><span class="badge">${esc(r.pattern)}</span></td><td><span class="badge ${dCls}">${esc(r.difficulty)}</span></td><td>${isSolved(r)?`<span class="badge badge-green">${esc(r.solved_alone)}</span>`:'<span class="muted small">Pending</span>'}</td><td class="mono">${r.time_min?`${r.time_min}m`:"—"}</td><td class="mono">${r.revisit_date||"—"} ${isSolved(r)?`<div><span class="badge ${rCls}">${rs}</span></div>`:""}</td><td class="small">${esc(r.key_idea||"—")}</td><td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button> ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs)?`<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>`:""}</td></tr>`; }).join("")}</tbody></table></div>
+    ` : state.practiceTab === "sys" ? `
+      <div class="toolbar"><button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderPractice()">All (18)</button><button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderPractice()">9 LLM SysDesign</button><button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderPractice()">9 Hybrid ML SysDesign</button></div>
+      <div class="grid-3">${sysdesign.filter(x => state.sysFilter==="ALL" || x.category===state.sysFilter).map((s, idx) => { const stars = "★".repeat(s.confidence||0) + "☆".repeat(5-(s.confidence||0)); return `<div class="surface-card sd-card stagger" style="--i:${Math.min(idx,10)};"><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;"><span class="badge badge-blue mono">${esc(s.id)} · ${esc(s.when)}</span><span class="badge ${s.practiced==="Yes"?"badge-green":""}">${s.practiced==="Yes"?"✓ Practiced":"Pending"}</span></div><h4 style="margin:0 0 6px;font-size:15px;">${esc(s.name)}</h4><div class="small muted" style="margin-bottom:8px;">${esc(s.tradeoffs)}</div></div><div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border);"><span class="star-meter" title="Confidence ${s.confidence||0}/5">${stars}</span><button class="btn btn-primary btn-sm" onclick="openSDModal('${esc(s.id)}')">▶ 6-Pillar Drill</button></div></div>`; }).join("")}</div>
     ` : `
-      <div class="toolbar">
-        <button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderPractice()">All (18)</button>
-        <button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderPractice()">9 LLM SysDesign</button>
-        <button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderPractice()">9 Hybrid ML SysDesign</button>
+      <div class="toolbar" style="justify-content:center;">
+        ${["ALL", "Python/SQL", "ML Theory", "GenAI/RAG", "Evals & Negotiation"].map((c) => `<button class="btn btn-sm ${state.cardCat===c?"btn-primary":"btn-outline"}" onclick="state.cardCat='${esc(c)}';state.cardIdx=0;state.cardFlipped=false;renderPractice()">${esc(c)}</button>`).join("")}
       </div>
-      <div class="grid-3">
-        ${sysdesign.filter(x => state.sysFilter === "ALL" || x.category === state.sysFilter).map((s, idx) => {
-          const stars = "★".repeat(s.confidence || 0) + "☆".repeat(5 - (s.confidence || 0));
-          return `
-            <div class="surface-card sd-card stagger" style="--i:${Math.min(idx, 10)};">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
-                  <span class="badge badge-blue mono">${esc(s.id)} · ${esc(s.when)}</span>
-                  <span class="badge ${s.practiced==="Yes"?"badge-green":""}">${s.practiced==="Yes"?"✓ Practiced":"Pending"}</span>
-                </div>
-                <h4 style="margin:0 0 6px;font-size:15px;">${esc(s.name)}</h4>
-                <div class="small muted" style="margin-bottom:8px;">${esc(s.tradeoffs)}</div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border);">
-                <span class="star-meter" title="Confidence ${s.confidence || 0}/5">${stars}</span>
-                <button class="btn btn-primary btn-sm" onclick="openSDModal('${esc(s.id)}')">▶ 6-Pillar Drill</button>
-              </div>
+      <div class="flash-stage stagger" style="--i:1;">
+        <div class="flash-card ${state.cardFlipped ? "is-flipped" : ""}" id="flashCard" onclick="state.cardFlipped=!state.cardFlipped;renderPractice()">
+          <div class="flash-face">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="badge badge-blue">${esc(curCard.cat)} · Card ${safeIdx + 1}/${deck.length}</span>
+              <span class="badge ${cardMastered?"badge-green":""}">${cardMastered ? "✓ Mastered" : "Click Card to Flip ↻"}</span>
             </div>
-          `;
-        }).join("")}
+            <h2 style="margin:14px 0;font-size:20px;line-height:1.35;">${esc(curCard.q)}</h2>
+            <div class="small muted">Explain out loud in 30 seconds before flipping to verify.</div>
+          </div>
+          <div class="flash-face flash-back">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="badge badge-green">MODEL INTERVIEW ANSWER</span>
+              <span class="small muted">Click to flip back ↻</span>
+            </div>
+            <p style="font-size:15px;line-height:1.55;margin:12px 0;font-weight:500;">${esc(curCard.a)}</p>
+            <div class="small muted">If you missed key reasoning, click Review Next; otherwise mark Mastered (+10 XP).</div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-outline" onclick="state.cardIdx=${safeIdx - 1};state.cardFlipped=false;renderPractice()">‹ Prev</button>
+        <button class="btn btn-primary" onclick="state.cardFlipped=!state.cardFlipped;renderPractice()">↻ Flip Card</button>
+        <button class="btn ${cardMastered?"btn-outline":"btn-emerald"}" onclick="toggleFlashcardMastered('${curCard.id}', event)">${cardMastered ? "↩ Unmark" : "✓ Mastered (+10 XP)"}</button>
+        <button class="btn btn-outline" onclick="state.cardIdx=${safeIdx + 1};state.cardFlipped=false;renderPractice()">Next ›</button>
       </div>
     `}
   `;
@@ -1037,15 +892,12 @@ function renderPractice() {
 }
 
 // =========================================================================
-// VIEW 5: CAREER & BRAND (VISIBILITY RADIAL STUDIO + OFFER COMP VISUALIZER)
+// VIEW 5: CAREER & BRAND
 // =========================================================================
 function updateCtcOutput() {
-  const b = Number(document.getElementById("calcBase")?.value || 0);
-  const v = Number(document.getElementById("calcBonus")?.value || 0);
-  const eq = Number(document.getElementById("calcEq")?.value || 0);
+  const b = Number(document.getElementById("calcBase")?.value || 0), v = Number(document.getElementById("calcBonus")?.value || 0), eq = Number(document.getElementById("calcEq")?.value || 0);
   state.ctcCalc = { base: b, bonus: v, equity4y: eq };
-  const eqAnnual = Math.round((eq / 4) * 10) / 10;
-  const total = Math.max(0.1, Math.round((b + v + eqAnnual) * 10) / 10);
+  const eqAnnual = Math.round((eq / 4) * 10) / 10, total = Math.max(0.1, Math.round((b + v + eqAnnual) * 10) / 10);
   const out = document.getElementById("calcTotal"), tag = document.getElementById("calcVerdict");
   if (out) out.textContent = `₹${total} LPA`;
   if (tag) {
@@ -1054,11 +906,7 @@ function updateCtcOutput() {
     else { tag.textContent = "Below Step-1 Floor — Negotiate Up"; tag.className = "badge badge-amber"; }
   }
   const sB = document.getElementById("segBase"), sV = document.getElementById("segBonus"), sE = document.getElementById("segEq");
-  if (sB && sV && sE) {
-    sB.style.width = `${(b / total) * 100}%`;
-    sV.style.width = `${(v / total) * 100}%`;
-    sE.style.width = `${(eqAnnual / total) * 100}%`;
-  }
+  if (sB && sV && sE) { sB.style.width = `${(b/total)*100}%`; sV.style.width = `${(v/total)*100}%`; sE.style.width = `${(eqAnnual/total)*100}%`; }
 }
 
 function renderCareer() {
@@ -1066,98 +914,28 @@ function renderCareer() {
   const doneChk = brand_kit.profile_checklist.filter((x) => x.done).length, chkPct = Math.round((doneChk / brand_kit.profile_checklist.length) * 100);
   const hl = brand_kit.headlines[state.headlineIdx] || brand_kit.headlines[0];
   const expText = Array.isArray(brand_kit.experience_bullets) ? brand_kit.experience_bullets.map((b) => `• ${b}`).join("\n") : String(brand_kit.experience_bullets || "");
-  const best = pipeline.reduce((mx, p) => Math.max(mx, Number(p.offer_lpa || 0)), 0);
-  const appliedCount = pipeline.filter((p) => p.stage !== "Target").length;
-  const activeCount = pipeline.filter((p) => ["Screen","Tech/Coding","SysDesign","Final Loop"].includes(p.stage)).length;
-  const offerCount = pipeline.filter((p) => p.stage === "Offer" || p.stage === "Signed").length;
-
-  const counters = [
-    ["posts", "LinkedIn Posts", 30],
-    ["comments", "Comments", 60],
-    ["articles", "Articles", 5],
-    ["demos", "Demo Clips", 4],
-    ["oss_prs", "OSS PRs", 2],
-    ["meetups", "Meetups", 4],
-  ];
-
+  const best = pipeline.reduce((mx, p) => Math.max(mx, Number(p.offer_lpa || 0)), 0), appliedCount = pipeline.filter((p) => p.stage !== "Target").length, activeCount = pipeline.filter((p) => ["Screen","Tech/Coding","SysDesign","Final Loop"].includes(p.stage)).length, offerCount = pipeline.filter((p) => p.stage === "Offer" || p.stage === "Signed").length;
+  const counters = [["posts","LinkedIn Posts",30],["comments","Comments",60],["articles","Articles",5],["demos","Demo Clips",4],["oss_prs","OSS PRs",2],["meetups","Meetups",4]];
   const kbUsed = Math.round((new Blob([JSON.stringify(state.db)]).size / 1024) * 10) / 10;
 
   document.getElementById("view-career").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div>
-        <span class="spot-eyebrow">BRAND LAB &amp; COMPENSATION WAR ROOM</span>
-        <h1 style="margin:4px 0;font-size:22px;color:#fff;">Personal Visibility &amp; ₹42–70L Pipeline</h1>
-        <p style="margin:0;font-size:13px;color:#e2e8f0;">Recruiters find candidates who publish benchmarks, real numbers &amp; live CRM+AI builds.</p>
-      </div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;">
-        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Profile</div><div class="mini-val mono" style="color:#fff;">${doneChk}/8</div></div>
-        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Best Offer</div><div class="mini-val mono" style="color:#fff;">₹${best}L</div></div>
-      </div>
+      <div><span class="spot-eyebrow">BRAND LAB &amp; COMPENSATION WAR ROOM</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Personal Visibility &amp; ₹42–70L Pipeline</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Recruiters find candidates who publish benchmarks, real numbers &amp; live CRM+AI builds.</p></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;"><div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Profile</div><div class="mini-val mono" style="color:#fff;">${doneChk}/8</div></div><div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Best Offer</div><div class="mini-val mono" style="color:#fff;">₹${best}L</div></div></div>
     </div>
 
-    <div class="seg-bar">
-      <button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Studio</button>
-      <button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Pipeline</button>
-      <button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Data Vault &amp; Export</button>
-    </div>
+    <div class="seg-bar"><button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Studio</button><button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Pipeline</button><button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Data Vault &amp; Export</button></div>
 
     ${state.careerTab === "brand" ? `
       <div class="grid-2" style="align-items:start;">
         <div style="display:flex;flex-direction:column;gap:16px;">
-          <div class="li-preview stagger" style="--i:1;">
-            <div class="li-banner">Python · PyTorch · RAG · LLM Evals · FastAPI</div>
-            <div class="li-body">
-              <div class="li-avatar">YN</div>
-              <strong style="font-size:15.5px;">Your Name</strong> <span class="badge badge-blue">Open to Work (Recruiters Only)</span>
-              <div style="font-size:13px;font-weight:600;margin-top:4px;">${esc(hl.text)}</div>
-              <div class="small muted" style="margin-top:3px;">Pune / Bangalore / Remote · Live Stage: ${esc(hl.stage)}</div>
-            </div>
-          </div>
-
-          <div class="surface-card stagger" style="--i:2;">
-            <div class="section-bar"><h3 class="section-title">Visibility Habit Rings</h3><span class="small muted">Target by Month 6+</span></div>
-            <div class="grid-3" style="gap:10px;margin-bottom:0;">
-              ${counters.map(([k, lbl, goal]) => {
-                const v = marketing_weekly[k] || 0, pct = Math.min(100, Math.round((v / goal) * 100));
-                return `
-                  <div class="copy-box" style="margin-bottom:0;text-align:center;">
-                    <div style="display:flex;justify-content:center;margin-bottom:6px;">${renderMiniRingSVG(pct, 46, pct>=100?"var(--emerald)":"var(--primary)")}</div>
-                    <div style="font-size:11.5px;font-weight:700;">${lbl}</div>
-                    <div class="small muted mono" style="margin-bottom:6px;">${v}/${goal}</div>
-                    <div style="display:flex;justify-content:center;gap:4px;"><button class="icon-pill" style="width:26px;height:26px;" onclick="bumpMarketing('${k}', -1)">-</button><button class="btn btn-primary btn-sm" style="padding:3px 9px;" onclick="bumpMarketing('${k}', 1)">+1</button></div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-
-          <div class="surface-card stagger" style="--i:3;">
-            <div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div>
-            <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div>
-            <div style="display:flex;flex-direction:column;gap:7px;">${brand_kit.profile_checklist.map((item) => `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${item.done?"checked":""} onchange="toggleProfileCheck('${esc(item.id)}')" /><span class="small" style="${item.done?"text-decoration:line-through;color:var(--muted);":""}">${esc(item.item)}</span></label>`).join("")}</div>
-          </div>
+          <div class="li-preview stagger" style="--i:1;"><div class="li-banner">Python · PyTorch · RAG · LLM Evals · FastAPI</div><div class="li-body"><div class="li-avatar">YN</div><strong style="font-size:15.5px;">Your Name</strong> <span class="badge badge-blue">Open to Work (Recruiters Only)</span><div style="font-size:13px;font-weight:600;margin-top:4px;">${esc(hl.text)}</div><div class="small muted" style="margin-top:3px;">Pune / Bangalore / Remote · Live Stage: ${esc(hl.stage)}</div></div></div>
+          <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><h3 class="section-title">Visibility Habit Rings</h3><span class="small muted">Target by Month 6+</span></div><div class="grid-3" style="gap:10px;margin-bottom:0;">${counters.map(([k, lbl, goal]) => { const v = marketing_weekly[k] || 0, pct = Math.min(100, Math.round((v / goal) * 100)); return `<div class="copy-box" style="margin-bottom:0;text-align:center;"><div style="display:flex;justify-content:center;margin-bottom:6px;">${renderMiniRingSVG(pct, 46, pct>=100?"var(--emerald)":"var(--primary)")}</div><div style="font-size:11.5px;font-weight:700;">${lbl}</div><div class="small muted mono" style="margin-bottom:6px;">${v}/${goal}</div><div style="display:flex;justify-content:center;gap:4px;"><button class="icon-pill" style="width:26px;height:26px;" onclick="bumpMarketing('${k}', -1)">-</button><button class="btn btn-primary btn-sm" style="padding:3px 9px;" onclick="bumpMarketing('${k}', 1)">+1</button></div></div>`; }).join("")}</div></div>
+          <div class="surface-card stagger" style="--i:3;"><div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div><div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div><div style="display:flex;flex-direction:column;gap:7px;">${brand_kit.profile_checklist.map((item) => `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${item.done?"checked":""} onchange="toggleProfileCheck('${esc(item.id)}')" /><span class="small" style="${item.done?"text-decoration:line-through;color:var(--muted);":""}">${esc(item.item)}</span></label>`).join("")}</div></div>
         </div>
-
         <div style="display:flex;flex-direction:column;gap:16px;">
-          <div class="surface-card stagger" style="--i:1;">
-            <div class="section-bar"><h3 class="section-title">1-Click Headline Switcher</h3><button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button></div>
-            <div class="seg-bar" style="margin-bottom:10px;">
-              ${brand_kit.headlines.map((h, i) => {
-                const labels = ["P1-2 · Default", "P1-2 · 3 Yrs", "P3+ · Hybrid", "P4+ · AI-First"];
-                return `<button class="seg-btn ${i===state.headlineIdx?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.headlineIdx=${i};renderCareer()">${esc(labels[i] || h.stage)}</button>`;
-              }).join("")}
-            </div>
-            <div class="copy-box"><div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)} (${hl.text.length}/220 chars)</div><p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p></div>
-            <div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-blue">Top LinkedIn Skills Order</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button></div><p class="copy-pre mono small">${esc(brand_kit.skills_order)}</p></div>
-          </div>
-
-          <div class="surface-card stagger" style="--i:2;">
-            <h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3>
-            <div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div>
-            <div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div>
-            <div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div>
-            <div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div>
-          </div>
+          <div class="surface-card stagger" style="--i:1;"><div class="section-bar"><h3 class="section-title">1-Click Headline Switcher</h3><button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button></div><div class="seg-bar" style="margin-bottom:10px;">${brand_kit.headlines.map((h, i) => { const labels = ["P1-2 · Default","P1-2 · 3 Yrs","P3+ · Hybrid","P4+ · AI-First"]; return `<button class="seg-btn ${i===state.headlineIdx?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.headlineIdx=${i};renderCareer()">${esc(labels[i] || h.stage)}</button>`; }).join("")}</div><div class="copy-box"><div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)} (${hl.text.length}/220 chars)</div><p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-blue">Top LinkedIn Skills Order</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button></div><p class="copy-pre mono small">${esc(brand_kit.skills_order)}</p></div></div>
+          <div class="surface-card stagger" style="--i:2;"><h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div></div>
         </div>
       </div>
     ` : state.careerTab === "pipeline" ? `
@@ -1167,56 +945,25 @@ function renderCareer() {
         <div class="surface-card"><div class="mini-label">Active Interview Loops</div><div class="mini-val mono" style="font-size:22px;">${activeCount}</div><div class="small muted">Overlap final rounds</div></div>
         <div class="surface-card"><div class="mini-label">Offers · Best TC</div><div class="mini-val mono" style="font-size:22px;">${offerCount} · ₹${best}L</div><div class="small muted">Goal ₹${settings.target_lpa}–${settings.stretch_lpa}L</div></div>
       </div>
-
       <div class="surface-card stagger" style="--i:2;margin-bottom:18px;">
-        <div class="section-bar">
-          <div><h3 class="section-title">Total Compensation (CTC) Visualizer</h3><div class="small muted">Blue = Base · Emerald = Bonus · Amber = Annualized 4-Yr RSU/ESOP</div></div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><strong class="mono" id="calcTotal" style="font-size:20px;">₹32 LPA</strong><span class="badge badge-blue" id="calcVerdict">Strong Step-1 Offer</span></div>
-        </div>
+        <div class="section-bar"><div><h3 class="section-title">Total Compensation (CTC) Visualizer</h3><div class="small muted">Blue = Base · Emerald = Bonus · Amber = Annualized 4-Yr RSU/ESOP</div></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><strong class="mono" id="calcTotal" style="font-size:20px;">₹32 LPA</strong><span class="badge badge-blue" id="calcVerdict">Strong Step-1 Offer</span></div></div>
         <div class="ctc-bar"><div class="ctc-seg-base" id="segBase" style="width:75%"></div><div class="ctc-seg-bonus" id="segBonus" style="width:9%"></div><div class="ctc-seg-eq" id="segEq" style="width:16%"></div></div>
-        <div class="grid-3" style="margin-bottom:0;margin-top:12px;">
-          <div class="form-field" style="margin-bottom:0;"><label>Base Salary (LPA)</label><input type="number" id="calcBase" value="${state.ctcCalc.base}" oninput="updateCtcOutput()" /></div>
-          <div class="form-field" style="margin-bottom:0;"><label>Joining / Annual Bonus (LPA)</label><input type="number" id="calcBonus" value="${state.ctcCalc.bonus}" oninput="updateCtcOutput()" /></div>
-          <div class="form-field" style="margin-bottom:0;"><label>Total 4-Yr RSU / ESOP Grant (LPA)</label><input type="number" id="calcEq" value="${state.ctcCalc.equity4y}" oninput="updateCtcOutput()" /></div>
-        </div>
+        <div class="grid-3" style="margin-bottom:0;margin-top:12px;"><div class="form-field" style="margin-bottom:0;"><label>Base Salary (LPA)</label><input type="number" id="calcBase" value="${state.ctcCalc.base}" oninput="updateCtcOutput()" /></div><div class="form-field" style="margin-bottom:0;"><label>Joining / Annual Bonus (LPA)</label><input type="number" id="calcBonus" value="${state.ctcCalc.bonus}" oninput="updateCtcOutput()" /></div><div class="form-field" style="margin-bottom:0;"><label>Total 4-Yr RSU / ESOP Grant (LPA)</label><input type="number" id="calcEq" value="${state.ctcCalc.equity4y}" oninput="updateCtcOutput()" /></div></div>
       </div>
-
       <div class="grid-4 stagger" style="--i:3;margin-bottom:18px;">
         <div class="surface-card"><span class="badge badge-blue">TIER 1 · HIGHEST PAY</span><h4 style="margin:8px 0 4px;">Global Tech &amp; AI Labs</h4><p class="small muted" style="margin:0;">Google, Atlassian, Uber, Adobe, Salesforce, Databricks — ₹42–70 LPA.</p></div>
         <div class="surface-card"><span class="badge badge-amber">TIER 2 · ESOP UPSIDE</span><h4 style="margin:8px 0 4px;">Funded AI Startups</h4><p class="small muted" style="margin:0;">Value shipped RAG/agent evals &amp; end-to-end ownership.</p></div>
         <div class="surface-card"><span class="badge badge-green">TIER 3 · BEST BALANCE</span><h4 style="margin:8px 0 4px;">US/EU GCCs (Pune/BLR)</h4><p class="small muted" style="margin:0;">Enterprise CRM/data depth converts fast (₹22–35L+ step-1).</p></div>
         <div class="surface-card"><span class="badge">TIER 4 · FALLBACK</span><h4 style="margin:8px 0 4px;">SF Consultancies</h4><p class="small muted" style="margin:0;">Accenture, Deloitte, Slalom — lower ceiling, safety net.</p></div>
       </div>
-
       <div class="surface-card stagger" style="--i:4;">
         <div class="section-bar"><div><h3 class="section-title">30–50 Company Outreach &amp; Interview Pipeline</h3><div class="small muted">Never share current CTC first; anchor on role scope &amp; market band.</div></div><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">+ Add Target Company</button></div>
-        ${pipeline.length === 0 ? `<div class="alert-pill alert-blue" style="margin-bottom:0;"><span>Add your 30–50 target companies starting Phase 4.</span><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button></div>` : `
-          <div class="table-wrap"><table class="clean-table"><thead><tr><th>Company</th><th>Tier</th><th>Target Role</th><th>Contact</th><th>Stage</th><th>Follow-Up</th><th>Offer</th><th>Next Step</th><th>Edit</th></tr></thead><tbody>
-            ${pipeline.map((p) => `<tr><td><strong>${esc(p.company)}</strong></td><td class="small">${esc(p.tier)}</td><td class="small">${esc(p.role)}</td><td class="small muted">${esc(p.contact)}</td><td><span class="badge">${esc(p.stage)}</span></td><td class="small mono">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td><td class="mono"><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td><td class="small">${esc(p.next_action || "—")}</td><td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openPipelineModal(${p.id})">Edit</button> <button class="btn btn-ghost btn-sm" onclick="delPipe(${p.id})">🗑</button></td></tr>`).join("")}
-          </tbody></table></div>
-        `}
+        ${pipeline.length === 0 ? `<div class="alert-pill alert-blue" style="margin-bottom:0;"><span>Add your 30–50 target companies starting Phase 4.</span><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button></div>` : `<div class="table-wrap"><table class="clean-table"><thead><tr><th>Company</th><th>Tier</th><th>Target Role</th><th>Contact</th><th>Stage</th><th>Follow-Up</th><th>Offer</th><th>Next Step</th><th>Edit</th></tr></thead><tbody>${pipeline.map((p) => `<tr><td><strong>${esc(p.company)}</strong></td><td class="small">${esc(p.tier)}</td><td class="small">${esc(p.role)}</td><td class="small muted">${esc(p.contact)}</td><td><span class="badge">${esc(p.stage)}</span></td><td class="small mono">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td><td class="mono"><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td><td class="small">${esc(p.next_action || "—")}</td><td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openPipelineModal(${p.id})">Edit</button> <button class="btn btn-ghost btn-sm" onclick="delPipe(${p.id})">🗑</button></td></tr>`).join("")}</tbody></table></div>`}
       </div>
     ` : `
       <div class="grid-2">
-        <div class="surface-card stagger" style="--i:1;">
-          <h3 class="section-title" style="margin-bottom:12px;">Portal Settings</h3>
-          <div class="form-grid">
-            <div class="form-field"><label>Start Date (Day 1 = Mon)</label><input type="date" id="setStart" value="${esc(settings.start_date)}" /></div>
-            <div class="form-field"><label>Weekly Hours Target</label><input type="number" step="1" id="setHrs" value="${settings.weekly_hrs_target}" /></div>
-            <div class="form-field"><label>Step-1 Floor (LPA)</label><input type="number" id="setFloor" value="${settings.floor_lpa}" /></div>
-            <div class="form-field"><label>Hybrid Target (LPA)</label><input type="number" id="setTarget" value="${settings.target_lpa}" /></div>
-          </div>
-          <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
-        </div>
-        <div class="surface-card stagger" style="--i:2;">
-          <div class="section-bar"><h3 class="section-title">Data Vault &amp; Export</h3><span class="badge badge-blue mono">${kbUsed} KB Local</span></div>
-          <p class="small muted">All 1,512 tasks, LeetCode rows, 18 SysDesigns &amp; Offer notes auto-save in browser storage. Export JSON before switching devices.</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-            <button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button>
-            <button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button>
-            <label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label>
-          </div>
-        </div>
+        <div class="surface-card stagger" style="--i:1;"><h3 class="section-title" style="margin-bottom:12px;">Portal Settings</h3><div class="form-grid"><div class="form-field"><label>Start Date (Day 1 = Mon)</label><input type="date" id="setStart" value="${esc(settings.start_date)}" /></div><div class="form-field"><label>Weekly Hours Target</label><input type="number" step="1" id="setHrs" value="${settings.weekly_hrs_target}" /></div><div class="form-field"><label>Step-1 Floor (LPA)</label><input type="number" id="setFloor" value="${settings.floor_lpa}" /></div><div class="form-field"><label>Hybrid Target (LPA)</label><input type="number" id="setTarget" value="${settings.target_lpa}" /></div></div><button class="btn btn-primary" onclick="saveSettings()">Save Settings</button></div>
+        <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><h3 class="section-title">Data Vault &amp; Export</h3><span class="badge badge-blue mono">${kbUsed} KB Local</span></div><p class="small muted">All 1,512 tasks, LeetCode rows, 18 SysDesigns &amp; flashcards auto-save locally. Export JSON before switching devices.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;"><button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button><button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button><label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label></div></div>
       </div>
     `}
   `;
@@ -1227,28 +974,14 @@ function renderCareer() {
 // INSPECTOR DRAWER, COMMAND PALETTE & ACTIONS
 // =========================================================================
 function openTaskDrawer(id) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
-  const dt = addDays(state.db.settings.start_date || "2026-12-28", t.day_offset);
-  const isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
+  const t = state.db.tasks.find((x) => x.id === id); if (!t) return;
+  const dt = addDays(state.db.settings.start_date || "2026-12-28", t.day_offset), isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
   document.getElementById("drawerTitle").textContent = `Week ${String(t.week).padStart(2,"0")} · ${t.day_name}`;
   document.getElementById("drawerBody").innerHTML = `
-    <div style="margin-bottom:14px;">
-      <span class="badge badge-blue">${esc(t.category)}</span> <span class="badge mono">${dt}</span>
-      <h2 style="margin:8px 0 6px;font-size:18px;">${esc(t.topic)}</h2>
-      <p class="small muted" style="margin:0;">${esc(t.description)}</p>
-    </div>
+    <div style="margin-bottom:14px;"><span class="badge badge-blue">${esc(t.category)}</span> <span class="badge mono">${dt}</span><h2 style="margin:8px 0 6px;font-size:18px;">${esc(t.topic)}</h2><p class="small muted" style="margin:0;">${esc(t.description)}</p></div>
     <div class="copy-box" style="margin-bottom:16px;"><div class="small"><strong>✅ Done when:</strong> ${esc(t.done_when)}</div><div class="small muted mono" style="margin-top:4px;">Planned: ${Number(t.planned_hrs).toFixed(2)} hrs</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
-      ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="closeDrawer();startTaskTimer(${t.id})">▶ Timer</button><button class="btn btn-outline btn-sm" onclick="closeDrawer();openZenOverlay(${t.id})">⛶ Zen 25m</button>` : ""}
-      <button class="btn ${t.done ? "btn-outline" : "btn-emerald"} btn-sm" onclick="toggleTask(${t.id}, event);openTaskDrawer(${t.id})">${t.done ? "↩ Mark Pending" : "✓ Mark Done"}</button>
-    </div>
-    <div class="form-grid">
-      <div class="form-field"><label>Start Time</label><input type="time" id="mSt" value="${esc(t.start_time)}" /></div>
-      <div class="form-field"><label>End Time</label><input type="time" id="mEn" value="${esc(t.end_time)}" /></div>
-      <div class="form-field"><label>Actual Hours</label><input type="number" step="0.05" id="mAct" value="${t.actual_hrs ?? ""}" /></div>
-      <div class="form-field"><label>Status</label><select id="mDone"><option value="0" ${!t.done?"selected":""}>Pending</option><option value="1" ${t.done?"selected":""}>Done</option></select></div>
-    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="closeDrawer();startTaskTimer(${t.id})">▶ Timer</button><button class="btn btn-outline btn-sm" onclick="closeDrawer();openZenOverlay(${t.id})">⛶ Zen 25m</button>` : ""}<button class="btn ${t.done?"btn-outline":"btn-emerald"} btn-sm" onclick="toggleTask(${t.id}, event);openTaskDrawer(${t.id})">${t.done?"↩ Mark Pending":"✓ Mark Done"}</button></div>
+    <div class="form-grid"><div class="form-field"><label>Start Time</label><input type="time" id="mSt" value="${esc(t.start_time)}" /></div><div class="form-field"><label>End Time</label><input type="time" id="mEn" value="${esc(t.end_time)}" /></div><div class="form-field"><label>Actual Hours</label><input type="number" step="0.05" id="mAct" value="${t.actual_hrs ?? ""}" /></div><div class="form-field"><label>Status</label><select id="mDone"><option value="0" ${!t.done?"selected":""}>Pending</option><option value="1" ${t.done?"selected":""}>Done</option></select></div></div>
     <div class="form-field"><label>Learning Notes &amp; Blockers</label><textarea id="mNotes" rows="4" placeholder="Explain in your own words...">${esc(t.notes)}</textarea></div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;"><button class="btn btn-outline" onclick="closeDrawer()">Close</button><button class="btn btn-primary" onclick="saveTaskDrawer(${id})">Save Log</button></div>
   `;
@@ -1257,61 +990,43 @@ function openTaskDrawer(id) {
 function closeDrawer() { document.getElementById("drawerBackdrop").classList.add("hidden"); }
 
 function saveTaskDrawer(id) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
-  const wasDone = !!t.done;
-  t.start_time = document.getElementById("mSt").value; t.end_time = document.getElementById("mEn").value;
+  const t = state.db.tasks.find((x) => x.id === id); if (!t) return;
+  const wasDone = !!t.done; t.start_time = document.getElementById("mSt").value; t.end_time = document.getElementById("mEn").value;
   t.done = Number(document.getElementById("mDone").value); t.notes = document.getElementById("mNotes").value;
   const rawAct = document.getElementById("mAct").value;
   if (rawAct !== "") t.actual_hrs = Math.round(Number(rawAct) * 100) / 100;
-  else if (t.start_time && t.end_time) {
-    const [h1,m1] = t.start_time.split(":").map(Number), [h2,m2] = t.end_time.split(":").map(Number);
-    let m = (h2 * 60 + m2) - (h1 * 60 + m1); if (m < 0) m += 1440;
-    t.actual_hrs = Math.round((m / 60) * 100) / 100;
-  }
+  else if (t.start_time && t.end_time) { const [h1,m1] = t.start_time.split(":").map(Number), [h2,m2] = t.end_time.split(":").map(Number); let m = (h2 * 60 + m2) - (h1 * 60 + m1); if (m < 0) m += 1440; t.actual_hrs = Math.round((m / 60) * 100) / 100; }
   if (!wasDone && t.done) burstConfetti();
   persist(); closeDrawer(); toast(t.done && !wasDone ? "✓ Completed! +25 XP" : "✓ Log saved!"); refreshAll();
 }
 
-function openCmdPalette() {
-  document.getElementById("cmdBackdrop").classList.remove("hidden");
-  const inp = document.getElementById("cmdInput"); inp.value = ""; renderCmdResults(""); setTimeout(() => inp.focus(), 30);
-}
+function openCmdPalette() { document.getElementById("cmdBackdrop").classList.remove("hidden"); const inp = document.getElementById("cmdInput"); inp.value = ""; renderCmdResults(""); setTimeout(() => inp.focus(), 30); }
 function closeCmdPalette() { document.getElementById("cmdBackdrop").classList.add("hidden"); }
 
 function renderCmdResults(q) {
   const term = q.trim().toLowerCase(), items = [];
   [
-    { label: "Today Focus, Radar & Heatmap", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
+    { label: "Today Focus, AI Copilot, Radar & Heatmap", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
     { label: "Open Deep Work Zen Mode (25m + Sound)", meta: "Focus", act: "closeCmdPalette();openZenOverlay()" },
-    { label: "72-Week Roadmap (Metro / DnD Kanban)", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
+    { label: "Skill Dependency Graph & Roadmap", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
     { label: "4 Hybrid Architecture Builds", meta: "Key 3", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
     { label: "6 Rule-of-Proof Exit Gate Vault", meta: "Build & Prove", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
-    { label: "LeetCode (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();switchView('practice')" },
+    { label: "3D Interview Flashcard Arena (16 Cards)", meta: "Practice", act: "closeCmdPalette();state.practiceTab='cards';switchView('practice')" },
+    { label: "LeetCode (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
     { label: "LinkedIn Preview & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Visualizer", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
     { label: "Toggle Night Vision / Day Studio Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
   ].filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
-
   if (term.length >= 2) {
     state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => items.push({ label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`, meta: t.category, act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})` }));
     state.db.leetcode.filter((l) => l.problem.toLowerCase().includes(term)).slice(0, 5).forEach((l) => items.push({ label: `LeetCode: ${l.problem}`, meta: l.pattern, act: `closeCmdPalette();state.practiceTab='dsa';switchView('practice');openLCModal(${l.id})` }));
   }
-
-  document.getElementById("cmdResults").innerHTML = items.length > 0
-    ? items.map((x) => `<button class="cmd-item" onclick="${x.act}"><span>${esc(x.label)}</span><span class="badge">${esc(x.meta)}</span></button>`).join("")
-    : `<div class="small muted" style="padding:12px;">No matches found for "${esc(q)}".</div>`;
+  document.getElementById("cmdResults").innerHTML = items.length > 0 ? items.map((x) => `<button class="cmd-item" onclick="${x.act}"><span>${esc(x.label)}</span><span class="badge">${esc(x.meta)}</span></button>`).join("") : `<div class="small muted" style="padding:12px;">No matches found for "${esc(q)}".</div>`;
 }
 
 function copyText(idx, kind) {
-  const bk = state.db.brand_kit;
-  let txt = "";
-  if (kind === "headline") txt = bk.headlines[idx].text;
-  else if (kind === "about") txt = bk.about_section;
-  else if (kind === "skills") txt = bk.skills_order;
-  else if (kind === "post1") txt = bk.post1_template;
-  else if (kind === "outreach") txt = bk.outreach_template;
-  else if (kind === "exp") txt = Array.isArray(bk.experience_bullets) ? bk.experience_bullets.map((b) => `• ${b}`).join("\n") : String(bk.experience_bullets || "");
+  const bk = state.db.brand_kit; let txt = "";
+  if (kind === "headline") txt = bk.headlines[idx].text; else if (kind === "about") txt = bk.about_section; else if (kind === "skills") txt = bk.skills_order; else if (kind === "post1") txt = bk.post1_template; else if (kind === "outreach") txt = bk.outreach_template; else if (kind === "exp") txt = Array.isArray(bk.experience_bullets) ? bk.experience_bullets.map((b) => `• ${b}`).join("\n") : String(bk.experience_bullets || "");
   navigator.clipboard.writeText(txt).then(() => toast("📋 Copied to clipboard!"));
 }
 
@@ -1319,22 +1034,17 @@ function toggleProfileCheck(id) { const item = state.db.brand_kit.profile_checkl
 function bumpMarketing(key, delta) { state.db.marketing_weekly[key] = Math.max(0, (state.db.marketing_weekly[key] || 0) + delta); persist(); renderCareer(); }
 
 function startTaskTimer(id, pomodoroMins = 0) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
-  const now = new Date();
-  if (!t.start_time) t.start_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  const t = state.db.tasks.find((x) => x.id === id); if (!t) return;
+  const now = new Date(); if (!t.start_time) t.start_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
   state.db.active_timer = { task_id: id, started_at: now.toISOString(), target_mins: pomodoroMins || 0 };
   persist(); toast(pomodoroMins ? `🍅 ${pomodoroMins}m Sprint started!` : "⏱ Focus session started!"); refreshAll();
 }
 
 function toggleTask(id, ev) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
+  const t = state.db.tasks.find((x) => x.id === id); if (!t) return;
   t.done = t.done ? 0 : 1;
-  if (t.done && t.actual_hrs == null) t.actual_hrs = t.planned_hrs;
-  else if (!t.done && !t.start_time) t.actual_hrs = null;
-  if (t.done) { if (ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY); else burstConfetti(); toast("✓ Completed! +25 XP"); }
-  else toast("Marked pending.");
+  if (t.done && t.actual_hrs == null) t.actual_hrs = t.planned_hrs; else if (!t.done && !t.start_time) t.actual_hrs = null;
+  if (t.done) { if (ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY); else burstConfetti(); toast("✓ Completed! +25 XP"); } else toast("Marked pending.");
   persist(); refreshAll();
 }
 
@@ -1342,68 +1052,32 @@ function openModal(title, html) { document.getElementById("modalTitle").textCont
 function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
 
 function openProjectModal(id) {
-  const p = state.db.projects.find((x) => x.id === id);
-  if (!p) return;
-  openModal(`${p.id}: ${p.name}`, `
-    <div class="form-field"><label>Status</label><select id="pjSt">${["Not started","In progress","Shipped","Deployed"].map(s=>`<option value="${s}" ${p.status===s?"selected":""}>${s}</option>`).join("")}</select></div>
-    <div class="form-field"><label>Actual Eval / Benchmark Numbers</label><input type="text" id="pjAct" placeholder="e.g. Recall@5: 0.62 -> 0.81" value="${esc(p.actual_metric)}" /></div>
-    <div class="form-field"><label>GitHub Repo URL</label><input type="text" id="pjRepo" value="${esc(p.repo_url)}" /></div>
-    <div class="form-field"><label>Live Demo / Video URL</label><input type="text" id="pjDemo" value="${esc(p.demo_url)}" /></div>
-    <div class="form-field"><label>Published Article URL</label><input type="text" id="pjArt" value="${esc(p.article_url)}" /></div>
-    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveProjectModal('${esc(p.id)}')">Save</button></div>
-  `);
+  const p = state.db.projects.find((x) => x.id === id); if (!p) return;
+  openModal(`${p.id}: ${p.name}`, `<div class="form-field"><label>Status</label><select id="pjSt">${["Not started","In progress","Shipped","Deployed"].map(s=>`<option value="${s}" ${p.status===s?"selected":""}>${s}</option>`).join("")}</select></div><div class="form-field"><label>Actual Eval / Benchmark Numbers</label><input type="text" id="pjAct" placeholder="e.g. Recall@5: 0.62 -> 0.81" value="${esc(p.actual_metric)}" /></div><div class="form-field"><label>GitHub Repo URL</label><input type="text" id="pjRepo" value="${esc(p.repo_url)}" /></div><div class="form-field"><label>Live Demo / Video URL</label><input type="text" id="pjDemo" value="${esc(p.demo_url)}" /></div><div class="form-field"><label>Published Article URL</label><input type="text" id="pjArt" value="${esc(p.article_url)}" /></div><div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveProjectModal('${esc(p.id)}')">Save</button></div>`);
 }
 function saveProjectModal(id) {
-  const p = state.db.projects.find((x) => x.id === id);
-  if (!p) return;
-  p.status = document.getElementById("pjSt").value; p.actual_metric = document.getElementById("pjAct").value;
-  p.repo_url = document.getElementById("pjRepo").value; p.demo_url = document.getElementById("pjDemo").value; p.article_url = document.getElementById("pjArt").value;
+  const p = state.db.projects.find((x) => x.id === id); if (!p) return;
+  p.status = document.getElementById("pjSt").value; p.actual_metric = document.getElementById("pjAct").value; p.repo_url = document.getElementById("pjRepo").value; p.demo_url = document.getElementById("pjDemo").value; p.article_url = document.getElementById("pjArt").value;
   if (p.status === "Shipped" || p.status === "Deployed") burstConfetti();
   persist(); closeModal(); toast("🚀 Project updated!"); refreshAll();
 }
 
 function openLCModal(id) {
   const r = id ? state.db.leetcode.find((x) => x.id === id) : { problem: "", pattern: state.db.dsa_patterns[0], difficulty: "Medium", date: isoToday(), solved_alone: "Yes", time_min: "", revisited: "", key_idea: "" };
-  openModal(id ? `Log: ${r.problem}` : "Add DSA Problem", `
-    <div class="form-field"><label>Problem Name</label><input type="text" id="lcN" value="${esc(r.problem)}" /></div>
-    <div class="form-grid">
-      <div class="form-field"><label>Pattern</label><select id="lcP">${state.db.dsa_patterns.map(p=>`<option value="${esc(p)}" ${r.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select></div>
-      <div class="form-field"><label>Difficulty</label><select id="lcD">${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${r.difficulty===d?"selected":""}>${d}</option>`).join("")}</select></div>
-      <div class="form-field"><label>Date</label><input type="date" id="lcDt" value="${esc(r.date || isoToday())}" /></div>
-      <div class="form-field"><label>Solved Alone?</label><select id="lcA"><option value="" ${!r.solved_alone?"selected":""}>Not yet</option><option value="Yes" ${r.solved_alone==="Yes"?"selected":""}>Yes</option><option value="No (used hint)" ${r.solved_alone==="No (used hint)"?"selected":""}>No (used hint)</option></select></div>
-      <div class="form-field"><label>Time (mins)</label><input type="number" id="lcT" value="${r.time_min ?? ""}" /></div>
-      <div class="form-field"><label>Revisited (+7d)?</label><select id="lcR"><option value="" ${!r.revisited?"selected":""}>Pending</option><option value="Yes" ${r.revisited==="Yes"?"selected":""}>Yes</option><option value="No" ${r.revisited==="No"?"selected":""}>No</option></select></div>
-    </div>
-    <div class="form-field"><label>Key Idea / Complexity</label><textarea id="lcK" rows="2">${esc(r.key_idea)}</textarea></div>
-    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveLC(${id ?? "null"})">Save</button></div>
-  `);
+  openModal(id ? `Log: ${r.problem}` : "Add DSA Problem", `<div class="form-field"><label>Problem Name</label><input type="text" id="lcN" value="${esc(r.problem)}" /></div><div class="form-grid"><div class="form-field"><label>Pattern</label><select id="lcP">${state.db.dsa_patterns.map(p=>`<option value="${esc(p)}" ${r.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select></div><div class="form-field"><label>Difficulty</label><select id="lcD">${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${r.difficulty===d?"selected":""}>${d}</option>`).join("")}</select></div><div class="form-field"><label>Date</label><input type="date" id="lcDt" value="${esc(r.date || isoToday())}" /></div><div class="form-field"><label>Solved Alone?</label><select id="lcA"><option value="" ${!r.solved_alone?"selected":""}>Not yet</option><option value="Yes" ${r.solved_alone==="Yes"?"selected":""}>Yes</option><option value="No (used hint)" ${r.solved_alone==="No (used hint)"?"selected":""}>No (used hint)</option></select></div><div class="form-field"><label>Time (mins)</label><input type="number" id="lcT" value="${r.time_min ?? ""}" /></div><div class="form-field"><label>Revisited (+7d)?</label><select id="lcR"><option value="" ${!r.revisited?"selected":""}>Pending</option><option value="Yes" ${r.revisited==="Yes"?"selected":""}>Yes</option><option value="No" ${r.revisited==="No"?"selected":""}>No</option></select></div></div><div class="form-field"><label>Key Idea / Complexity</label><textarea id="lcK" rows="2">${esc(r.key_idea)}</textarea></div><div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveLC(${id ?? "null"})">Save</button></div>`);
 }
 function saveLC(id) {
   const dt = document.getElementById("lcDt").value;
   const obj = { problem: document.getElementById("lcN").value, pattern: document.getElementById("lcP").value, difficulty: document.getElementById("lcD").value, date: dt, solved_alone: document.getElementById("lcA").value, time_min: document.getElementById("lcT").value ? Number(document.getElementById("lcT").value) : null, revisited: document.getElementById("lcR").value, revisit_date: dt ? addDays(dt, 7) : "", key_idea: document.getElementById("lcK").value };
-  if (id) Object.assign(state.db.leetcode.find((x) => x.id === id), obj);
-  else { const nid = state.db.leetcode.reduce((m, x) => Math.max(m, x.id), 0) + 1; state.db.leetcode.unshift({ id: nid, topic_detail: obj.pattern, ...obj }); }
+  if (id) Object.assign(state.db.leetcode.find((x) => x.id === id), obj); else { const nid = state.db.leetcode.reduce((m, x) => Math.max(m, x.id), 0) + 1; state.db.leetcode.unshift({ id: nid, topic_detail: obj.pattern, ...obj }); }
   if (obj.solved_alone) burstConfetti();
   persist(); closeModal(); toast("⚡ Saved!"); refreshAll();
 }
 function markLCRevised(id) { const r = state.db.leetcode.find((x) => x.id === id); if (r) { r.revisited = "Yes"; burstConfetti(); persist(); toast("✓ Marked revised!"); refreshAll(); } }
 
 function openSDModal(id) {
-  const s = state.db.sysdesign.find((x) => x.id === id);
-  if (!s) return;
-  openModal(`Architecture Drill — ${s.id}: ${s.name}`, `
-    <div class="copy-box" style="margin-bottom:12px;">
-      <div class="small" style="margin-bottom:6px;"><strong>6-Pillar Mock Checklist (Verify Out Loud Before Saving):</strong></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;" class="muted"><span>• P95 Latency &amp; Caching</span><span>• Cost Routing &amp; Batching</span><span>• Eval Metrics &amp; Guardrails</span><span>• RBAC / Prompt Security</span><span>• Tracing &amp; Telemetry</span><span>• Fallbacks &amp; Scale Bottlenecks</span></div>
-    </div>
-    <div class="form-grid">
-      <div class="form-field"><label>Practiced?</label><select id="sdP"><option value="No" ${s.practiced==="No"?"selected":""}>No</option><option value="Yes" ${s.practiced==="Yes"?"selected":""}>Yes</option></select></div>
-      <div class="form-field"><label>Mocked Aloud?</label><select id="sdM"><option value="No" ${s.mocked==="No"?"selected":""}>No</option><option value="Yes" ${s.mocked==="Yes"?"selected":""}>Yes</option></select></div>
-    </div>
-    <div class="form-field"><label>Confidence (1-5)</label><select id="sdC"><option value="">--</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${s.confidence===n?"selected":""}>${n}/5</option>`).join("")}</select></div>
-    <div class="form-field"><label>Trade-Off Notes</label><textarea id="sdN" rows="3">${esc(s.notes)}</textarea></div>
-    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveSD('${esc(s.id)}')">Save</button></div>
-  `);
+  const s = state.db.sysdesign.find((x) => x.id === id); if (!s) return;
+  openModal(`Architecture Drill — ${s.id}: ${s.name}`, `<div class="copy-box" style="margin-bottom:12px;"><div class="small" style="margin-bottom:6px;"><strong>6-Pillar Mock Checklist (Verify Out Loud Before Saving):</strong></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;" class="muted"><span>• P95 Latency &amp; Caching</span><span>• Cost Routing &amp; Batching</span><span>• Eval Metrics &amp; Guardrails</span><span>• RBAC / Prompt Security</span><span>• Tracing &amp; Telemetry</span><span>• Fallbacks &amp; Scale Bottlenecks</span></div></div><div class="form-grid"><div class="form-field"><label>Practiced?</label><select id="sdP"><option value="No" ${s.practiced==="No"?"selected":""}>No</option><option value="Yes" ${s.practiced==="Yes"?"selected":""}>Yes</option></select></div><div class="form-field"><label>Mocked Aloud?</label><select id="sdM"><option value="No" ${s.mocked==="No"?"selected":""}>No</option><option value="Yes" ${s.mocked==="Yes"?"selected":""}>Yes</option></select></div></div><div class="form-field"><label>Confidence (1-5)</label><select id="sdC"><option value="">--</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${s.confidence===n?"selected":""}>${n}/5</option>`).join("")}</select></div><div class="form-field"><label>Trade-Off Notes</label><textarea id="sdN" rows="3">${esc(s.notes)}</textarea></div><div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveSD('${esc(s.id)}')">Save</button></div>`);
 }
 function saveSD(id) {
   const s = state.db.sysdesign.find((x) => x.id === id);
@@ -1412,50 +1086,22 @@ function saveSD(id) {
 
 function openPipelineModal(id) {
   const p = id ? state.db.pipeline.find((x) => x.id === id) : { company: "", tier: "Tier 3: GCC (Pune/BLR/HYD)", role: "GenAI / AI Application Engineer", contact: "", date_sent: isoToday(), stage: "Target", offer_lpa: "", next_action: "" };
-  openModal(id ? `Edit: ${p.company}` : "Add Target Company", `
-    <div class="form-grid">
-      <div class="form-field"><label>Company</label><input type="text" id="ppCo" value="${esc(p.company)}" /></div>
-      <div class="form-field"><label>Employer Tier</label><select id="ppTr">${["Tier 1: Global Tech / AI Lab","Tier 2: Funded AI Startup","Tier 3: GCC (Pune/BLR/HYD)","Tier 4: SF Partner (Fallback)"].map(t=>`<option value="${t}" ${p.tier===t?"selected":""}>${t}</option>`).join("")}</select></div>
-      <div class="form-field"><label>Target Role</label><select id="ppRl">${["GenAI / LLM Engineer","AI Application Engineer","Full Stack AI Engineer","ML + GenAI Engineer","Agentforce / AI Dev (Entry)"].map(r=>`<option value="${r}" ${p.role===r?"selected":""}>${r}</option>`).join("")}</select></div>
-      <div class="form-field"><label>Contact / Referral</label><input type="text" id="ppCt" value="${esc(p.contact)}" /></div>
-      <div class="form-field"><label>Date Sent</label><input type="date" id="ppDt" value="${esc(p.date_sent)}" /></div>
-      <div class="form-field"><label>Stage</label><select id="ppSt">${["Target","Applied","Referral Asked","Screen","Tech/Coding","SysDesign","Final Loop","Offer","Signed","Rejected"].map(s=>`<option value="${s}" ${p.stage===s?"selected":""}>${s}</option>`).join("")}</select></div>
-      <div class="form-field"><label>Offer (LPA)</label><input type="number" step="0.5" id="ppLpa" value="${p.offer_lpa}" /></div>
-      <div class="form-field"><label>Next Step</label><input type="text" id="ppNx" value="${esc(p.next_action)}" /></div>
-    </div>
-    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="savePipe(${id ?? "null"})">Save</button></div>
-  `);
+  openModal(id ? `Edit: ${p.company}` : "Add Target Company", `<div class="form-grid"><div class="form-field"><label>Company</label><input type="text" id="ppCo" value="${esc(p.company)}" /></div><div class="form-field"><label>Employer Tier</label><select id="ppTr">${["Tier 1: Global Tech / AI Lab","Tier 2: Funded AI Startup","Tier 3: GCC (Pune/BLR/HYD)","Tier 4: SF Partner (Fallback)"].map(t=>`<option value="${t}" ${p.tier===t?"selected":""}>${t}</option>`).join("")}</select></div><div class="form-field"><label>Target Role</label><select id="ppRl">${["GenAI / LLM Engineer","AI Application Engineer","Full Stack AI Engineer","ML + GenAI Engineer","Agentforce / AI Dev (Entry)"].map(r=>`<option value="${r}" ${p.role===r?"selected":""}>${r}</option>`).join("")}</select></div><div class="form-field"><label>Contact / Referral</label><input type="text" id="ppCt" value="${esc(p.contact)}" /></div><div class="form-field"><label>Date Sent</label><input type="date" id="ppDt" value="${esc(p.date_sent)}" /></div><div class="form-field"><label>Stage</label><select id="ppSt">${["Target","Applied","Referral Asked","Screen","Tech/Coding","SysDesign","Final Loop","Offer","Signed","Rejected"].map(s=>`<option value="${s}" ${p.stage===s?"selected":""}>${s}</option>`).join("")}</select></div><div class="form-field"><label>Offer (LPA)</label><input type="number" step="0.5" id="ppLpa" value="${p.offer_lpa}" /></div><div class="form-field"><label>Next Step</label><input type="text" id="ppNx" value="${esc(p.next_action)}" /></div></div><div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="savePipe(${id ?? "null"})">Save</button></div>`);
 }
 function savePipe(id) {
   const co = document.getElementById("ppCo").value.trim(); if (!co) { toast("Enter company name"); return; }
   const obj = { company: co, tier: document.getElementById("ppTr").value, role: document.getElementById("ppRl").value, contact: document.getElementById("ppCt").value, date_sent: document.getElementById("ppDt").value, stage: document.getElementById("ppSt").value, offer_lpa: document.getElementById("ppLpa").value ? Number(document.getElementById("ppLpa").value) : 0, next_action: document.getElementById("ppNx").value };
-  if (id) Object.assign(state.db.pipeline.find((x) => x.id === id), obj);
-  else { const nid = state.db.pipeline.reduce((m, x) => Math.max(m, x.id), 0) + 1; state.db.pipeline.unshift({ id: nid, ...obj }); }
+  if (id) Object.assign(state.db.pipeline.find((x) => x.id === id), obj); else { const nid = state.db.pipeline.reduce((m, x) => Math.max(m, x.id), 0) + 1; state.db.pipeline.unshift({ id: nid, ...obj }); }
   if (obj.stage === "Offer" || obj.stage === "Signed") burstConfetti();
   persist(); closeModal(); toast("💼 Pipeline saved!"); refreshAll();
 }
 function delPipe(id) { state.db.pipeline = state.db.pipeline.filter((x) => x.id !== id); persist(); toast("Removed."); refreshAll(); }
 
-function saveSettings() {
-  state.db.settings.start_date = document.getElementById("setStart").value;
-  state.db.settings.weekly_hrs_target = Number(document.getElementById("setHrs").value || 20);
-  state.db.settings.floor_lpa = Number(document.getElementById("setFloor").value || 22);
-  state.db.settings.target_lpa = Number(document.getElementById("setTarget").value || 42);
-  persist(); toast("⚙ Settings saved!"); refreshAll();
-}
-
+function saveSettings() { state.db.settings.start_date = document.getElementById("setStart").value; state.db.settings.weekly_hrs_target = Number(document.getElementById("setHrs").value || 20); state.db.settings.floor_lpa = Number(document.getElementById("setFloor").value || 22); state.db.settings.target_lpa = Number(document.getElementById("setTarget").value || 42); persist(); toast("⚙ Settings saved!"); refreshAll(); }
 function dlBlob(txt, mime, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 function exportJSON() { dlBlob(JSON.stringify(state.db, null, 2), "application/json", "hybrid_aiml_72w_backup.json"); toast("⬇ Backup downloaded!"); }
-function exportCSV() {
-  const s = state.db.settings.start_date || "2026-12-28", q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = [["#","Phase","Week","Day","Date","Category","Topic","Task","PlannedHrs","Done","ActualHrs","Notes"].join(",")];
-  for (const t of state.db.tasks) rows.push([t.id, t.phase, t.week, t.day_name, addDays(s, t.day_offset), t.category, t.topic, t.description, t.planned_hrs, t.done ? "Yes" : "No", t.actual_hrs ?? "", t.notes].map(q).join(","));
-  dlBlob(rows.join("\n"), "text/csv", "Hybrid_ML_GenAI_72Week_Roadmap.csv"); toast("⬇ CSV exported!");
-}
-function importJSON(ev) {
-  const f = ev.target.files && ev.target.files[0]; if (!f) return;
-  const r = new FileReader(); r.onload = () => { try { const p = JSON.parse(String(r.result)); if (!p || !Array.isArray(p.tasks)) throw new Error("Invalid backup"); state.db = p; persist(); toast("✓ Backup restored!"); refreshAll(); } catch (e) { toast("Invalid JSON: " + e.message); } }; r.readAsText(f);
-}
+function exportCSV() { const s = state.db.settings.start_date || "2026-12-28", q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`, rows = [["#","Phase","Week","Day","Date","Category","Topic","Task","PlannedHrs","Done","ActualHrs","Notes"].join(",")]; for (const t of state.db.tasks) rows.push([t.id, t.phase, t.week, t.day_name, addDays(s, t.day_offset), t.category, t.topic, t.description, t.planned_hrs, t.done ? "Yes" : "No", t.actual_hrs ?? "", t.notes].map(q).join(",")); dlBlob(rows.join("\n"), "text/csv", "Hybrid_ML_GenAI_72Week_Roadmap.csv"); toast("⬇ CSV exported!"); }
+function importJSON(ev) { const f = ev.target.files && ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const p = JSON.parse(String(r.result)); if (!p || !Array.isArray(p.tasks)) throw new Error("Invalid backup"); state.db = p; persist(); toast("✓ Backup restored!"); refreshAll(); } catch (e) { toast("Invalid JSON: " + e.message); } }; r.readAsText(f); }
 
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-pill").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
@@ -1472,37 +1118,23 @@ window.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmdPalette(); return; }
     if (e.key === "Escape") { closeZenOverlay(); closeCmdPalette(); closeDrawer(); closeModal(); return; }
-    const tag = (document.activeElement?.tagName || "").toLowerCase();
-    if (["input", "textarea", "select"].includes(tag)) return;
+    const tag = (document.activeElement?.tagName || "").toLowerCase(); if (["input", "textarea", "select"].includes(tag)) return;
     if (e.key.toLowerCase() === "d") document.getElementById("btnTheme").click();
-    const map = { "1": "hub", "2": "roadmap", "3": "prove", "4": "practice", "5": "career" };
-    if (map[e.key]) switchView(map[e.key]);
+    const map = { "1": "hub", "2": "roadmap", "3": "prove", "4": "practice", "5": "career" }; if (map[e.key]) switchView(map[e.key]);
   });
 
   document.getElementById("btnTimerDone").addEventListener("click", () => {
-    const at = state.db.active_timer; if (!at) return;
-    const t = state.db.tasks.find((x) => x.id === at.task_id);
-    if (t) {
-      const now = new Date(), el = Math.max(0.02, Math.round(((now.getTime() - new Date(at.started_at).getTime()) / 3600000) * 100) / 100);
-      t.actual_hrs = Math.round(((t.actual_hrs || 0) + el) * 100) / 100;
-      t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
-      t.done = 1;
-    }
+    const at = state.db.active_timer; if (!at) return; const t = state.db.tasks.find((x) => x.id === at.task_id);
+    if (t) { const now = new Date(), el = Math.max(0.02, Math.round(((now.getTime() - new Date(at.started_at).getTime()) / 3600000) * 100) / 100); t.actual_hrs = Math.round(((t.actual_hrs || 0) + el) * 100) / 100; t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`; t.done = 1; }
     setAudioMode("off"); state.db.active_timer = null; closeZenOverlay(); burstConfetti(); persist(); toast("🎉 Completed! +25 XP"); refreshAll();
   });
   document.getElementById("btnTimerPause").addEventListener("click", () => {
-    const at = state.db.active_timer; if (!at) return;
-    const t = state.db.tasks.find((x) => x.id === at.task_id);
-    if (t) {
-      const now = new Date(), el = Math.max(0.02, Math.round(((now.getTime() - new Date(at.started_at).getTime()) / 3600000) * 100) / 100);
-      t.actual_hrs = Math.round(((t.actual_hrs || 0) + el) * 100) / 100;
-      t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
-    }
+    const at = state.db.active_timer; if (!at) return; const t = state.db.tasks.find((x) => x.id === at.task_id);
+    if (t) { const now = new Date(), el = Math.max(0.02, Math.round(((now.getTime() - new Date(at.started_at).getTime()) / 3600000) * 100) / 100); t.actual_hrs = Math.round(((t.actual_hrs || 0) + el) * 100) / 100; t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`; }
     setAudioMode("off"); state.db.active_timer = null; closeZenOverlay(); persist(); toast("⏸ Session hours saved!"); refreshAll();
   });
   document.getElementById("btnTimerCancel").addEventListener("click", () => {
-    const at = state.db.active_timer;
-    if (at) { const t = state.db.tasks.find((x) => x.id === at.task_id); if (t && !t.end_time && t.actual_hrs == null) t.start_time = ""; state.db.active_timer = null; persist(); }
+    const at = state.db.active_timer; if (at) { const t = state.db.tasks.find((x) => x.id === at.task_id); if (t && !t.end_time && t.actual_hrs == null) t.start_time = ""; state.db.active_timer = null; persist(); }
     setAudioMode("off"); closeZenOverlay(); toast("Timer cancelled."); refreshAll();
   });
 
