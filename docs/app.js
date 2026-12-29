@@ -66,6 +66,8 @@ const state = {
   mockInterval: null,
   careerTab: "brand",
   headlineIdx: 0,
+  themeCat: "All",
+  themeSearch: "",
   dsaFilter: { pattern: "ALL", diff: "ALL", status: "ALL", q: "" },
   sysFilter: "ALL",
   ctcCalc: { base: 24, bonus: 3, equity4y: 20 },
@@ -76,25 +78,72 @@ const state = {
   audioNodes: [],
 };
 
+const th = (id, name, icon, cat, p, p2, pd, p2d, bgL, bgD, s1, s2, s3, rgbL, rgbD) => ({
+  id, name, icon, cat, vibe: `${cat} Spectrum`, p, p2, pd, p2d, bgL, bgD,
+  spot: `linear-gradient(135deg,${s1} 0%,${s2} 48%,${s3} 100%)`, rgbL, rgbD,
+});
+
 const THEMES = [
-  { id: "prism", name: "Prism Aurora", icon: "💠", vibe: "Indigo × Violet × Sky", p: "#4338ca", p2: "#0284c7", pd: "#38bdf8", p2d: "#818cf8", bgL: "#e3ebff", bgD: "#030610", spot: "linear-gradient(135deg,#0c1033 0%,#312e81 36%,#6d28d9 70%,#0284c7 100%)", rgbL: "67, 56, 202", rgbD: "56, 189, 248" },
-  { id: "emerald", name: "Emerald Core", icon: "🛸", vibe: "Jade × Glacial Aqua", p: "#047857", p2: "#0891b2", pd: "#34d399", p2d: "#22d3ee", bgL: "#e2f7f2", bgD: "#020e0d", spot: "linear-gradient(135deg,#052e2b 0%,#065f46 46%,#0369a1 100%)", rgbL: "5, 150, 105", rgbD: "52, 211, 153" },
-  { id: "crimson", name: "Nebula Pulse", icon: "🔮", vibe: "Magenta × Ultraviolet", p: "#7c3aed", p2: "#db2777", pd: "#f472b6", p2d: "#a78bfa", bgL: "#f3e8ff", bgD: "#0d0417", spot: "linear-gradient(135deg,#1f0a2b 0%,#5b21b6 48%,#be185d 100%)", rgbL: "192, 38, 211", rgbD: "244, 114, 182" },
-  { id: "cybercyan", name: "Cyber Cyan", icon: "⚡", vibe: "Electric Sky × Cobalt", p: "#0369a1", p2: "#2563eb", pd: "#22d3ee", p2d: "#60a5fa", bgL: "#e0f2fe", bgD: "#020814", spot: "linear-gradient(135deg,#04132b 0%,#0c4a6e 48%,#1d4ed8 100%)", rgbL: "2, 132, 199", rgbD: "34, 211, 238" },
-  { id: "solarflare", name: "Solar Flare", icon: "☀️", vibe: "Amber Flame × Tangerine", p: "#c2410c", p2: "#d97706", pd: "#fbbf24", p2d: "#fb923c", bgL: "#fff1e0", bgD: "#120702", spot: "linear-gradient(135deg,#2a0f04 0%,#9a3412 48%,#b45309 100%)", rgbL: "217, 119, 6", rgbD: "251, 191, 36" },
-  { id: "blossom", name: "Sakura Rose", icon: "🌸", vibe: "Rose Satin × Orchid", p: "#be185d", p2: "#9333ea", pd: "#fb7185", p2d: "#e879f9", bgL: "#fce7f3", bgD: "#14040c", spot: "linear-gradient(135deg,#2e071d 0%,#9d174d 48%,#6b21a8 100%)", rgbL: "219, 39, 119", rgbD: "251, 113, 133" },
-  { id: "goldlux", name: "Obsidian Gold", icon: "👑", vibe: "Champagne Gold × Indigo", p: "#a16207", p2: "#4338ca", pd: "#facc15", p2d: "#fbbf24", bgL: "#fef3c7", bgD: "#090803", spot: "linear-gradient(135deg,#181205 0%,#422006 46%,#312e81 100%)", rgbL: "161, 98, 7", rgbD: "250, 204, 21" },
-  { id: "arctic", name: "Arctic Frost", icon: "❄️", vibe: "Glacier Ice × Marine", p: "#1d4ed8", p2: "#0891b2", pd: "#7dd3fc", p2d: "#a5f3fc", bgL: "#e6f4fa", bgD: "#040b14", spot: "linear-gradient(135deg,#08192d 0%,#1e3a8a 48%,#0e7490 100%)", rgbL: "29, 78, 216", rgbD: "125, 211, 252" },
-  { id: "volcano", name: "Volcanic Lava", icon: "🌋", vibe: "Molten Ruby × Ember", p: "#b91c1c", p2: "#ea580c", pd: "#f87171", p2d: "#fb923c", bgL: "#fee2e2", bgD: "#120303", spot: "linear-gradient(135deg,#290606 0%,#7f1d1d 48%,#c2410c 100%)", rgbL: "220, 38, 38", rgbD: "248, 113, 113" },
-  { id: "mintnova", name: "Mint Nova", icon: "🌿", vibe: "Botanical Mint × Teal", p: "#0d9488", p2: "#16a34a", pd: "#5eead4", p2d: "#4ade80", bgL: "#dcfce7", bgD: "#02100b", spot: "linear-gradient(135deg,#05261e 0%,#0f766e 48%,#15803d 100%)", rgbL: "13, 148, 136", rgbD: "94, 234, 212" },
-  { id: "royal", name: "Royal Amethyst", icon: "💜", vibe: "Imperial Purple × Iris", p: "#6d28d9", p2: "#4f46e5", pd: "#c084fc", p2d: "#818cf8", bgL: "#ede9fe", bgD: "#080314", spot: "linear-gradient(135deg,#180838 0%,#4c1d95 48%,#3730a3 100%)", rgbL: "109, 40, 217", rgbD: "192, 132, 252" },
-  { id: "matrix", name: "Synth Matrix", icon: "🔋", vibe: "Neon Phosphor × Lime", p: "#15803d", p2: "#0d9488", pd: "#4ade80", p2d: "#2dd4bf", bgL: "#dcfce7", bgD: "#010b04", spot: "linear-gradient(135deg,#03190a 0%,#14532d 48%,#0f766e 100%)", rgbL: "21, 128, 61", rgbD: "74, 222, 128" },
-  { id: "sunset", name: "Synth Sunset", icon: "🌅", vibe: "Coral Horizon × Plum", p: "#e11d48", p2: "#d97706", pd: "#fb7185", p2d: "#fcd34d", bgL: "#ffe4e6", bgD: "#13050d", spot: "linear-gradient(135deg,#2a0819 0%,#9f1239 48%,#b45309 100%)", rgbL: "225, 29, 72", rgbD: "251, 113, 133" },
-  { id: "oceanic", name: "Deep Oceanic", icon: "🌊", vibe: "Abyssal Navy × Turquoise", p: "#0f766e", p2: "#1d4ed8", pd: "#2dd4bf", p2d: "#60a5fa", bgL: "#dff6f9", bgD: "#020b14", spot: "linear-gradient(135deg,#041c2c 0%,#0f766e 48%,#1e40af 100%)", rgbL: "15, 118, 110", rgbD: "45, 212, 191" },
-  { id: "titanium", name: "Titanium Steel", icon: "🛡", vibe: "Graphite Slate × Azure", p: "#334155", p2: "#0284c7", pd: "#cbd5e1", p2d: "#38bdf8", bgL: "#e2e8f0", bgD: "#070b12", spot: "linear-gradient(135deg,#0f172a 0%,#1e293b 48%,#0369a1 100%)", rgbL: "51, 65, 85", rgbD: "148, 163, 184" },
-  { id: "copper", name: "Cyber Bronze", icon: "🪙", vibe: "Terracotta Chrome × Teal", p: "#b45309", p2: "#0f766e", pd: "#fbbf24", p2d: "#2dd4bf", bgL: "#fef0db", bgD: "#100803", spot: "linear-gradient(135deg,#211104 0%,#78350f 48%,#0f766e 100%)", rgbL: "180, 83, 9", rgbD: "251, 191, 36" },
-  { id: "ultraviolet", name: "Ultraviolet", icon: "🎆", vibe: "Electric Berry × Sky", p: "#a21caf", p2: "#2563eb", pd: "#e879f9", p2d: "#38bdf8", bgL: "#fae8ff", bgD: "#0e0314", spot: "linear-gradient(135deg,#240633 0%,#701a75 48%,#1d4ed8 100%)", rgbL: "162, 28, 175", rgbD: "232, 121, 249" },
-  { id: "forest", name: "Alpine Pine", icon: "🌲", vibe: "Evergreen × Mist Cyan", p: "#166534", p2: "#0369a1", pd: "#86efac", p2d: "#38bdf8", bgL: "#e3f5ea", bgD: "#030c06", spot: "linear-gradient(135deg,#041c0d 0%,#166534 48%,#0369a1 100%)", rgbL: "22, 101, 52", rgbD: "134, 239, 172" },
+  // Neon Cyber (10)
+  th("prism", "Prism Aurora", "💠", "Neon Cyber", "#4338ca", "#0284c7", "#38bdf8", "#818cf8", "#e3ebff", "#030610", "#0c1033", "#312e81", "#0284c7", "67, 56, 202", "56, 189, 248"),
+  th("emerald", "Emerald Core", "🛸", "Neon Cyber", "#047857", "#0891b2", "#34d399", "#22d3ee", "#e2f7f2", "#020e0d", "#052e2b", "#065f46", "#0369a1", "5, 150, 105", "52, 211, 153"),
+  th("crimson", "Nebula Pulse", "🔮", "Neon Cyber", "#7c3aed", "#db2777", "#f472b6", "#a78bfa", "#f3e8ff", "#0d0417", "#1f0a2b", "#5b21b6", "#be185d", "192, 38, 211", "244, 114, 182"),
+  th("cybercyan", "Cyber Cyan", "⚡", "Neon Cyber", "#0369a1", "#2563eb", "#22d3ee", "#60a5fa", "#e0f2fe", "#020814", "#04132b", "#0c4a6e", "#1d4ed8", "2, 132, 199", "34, 211, 238"),
+  th("matrix", "Synth Matrix", "🔋", "Neon Cyber", "#15803d", "#0d9488", "#4ade80", "#2dd4bf", "#dcfce7", "#010b04", "#03190a", "#14532d", "#0f766e", "21, 128, 61", "74, 222, 128"),
+  th("tron", "Tron Grid", "🔵", "Neon Cyber", "#0284c7", "#06b6d4", "#38bdf8", "#67e8f9", "#e0f7ff", "#010812", "#031528", "#075985", "#0e7490", "2, 132, 199", "56, 189, 248"),
+  th("hyperaqua", "Hyper Aqua", "🧪", "Neon Cyber", "#0f766e", "#0284c7", "#2dd4bf", "#38bdf8", "#dffaf6", "#020d10", "#042624", "#0f766e", "#0369a1", "15, 118, 110", "45, 212, 191"),
+  th("laserblue", "Orbital Cobalt", "🛰", "Neon Cyber", "#1d4ed8", "#4f46e5", "#60a5fa", "#818cf8", "#e5edff", "#030716", "#09143c", "#1e3a8a", "#4338ca", "29, 78, 216", "96, 165, 250"),
+  th("plasma", "Plasma Volt", "🌩", "Neon Cyber", "#4f46e5", "#0891b2", "#a5b4fc", "#22d3ee", "#eaecff", "#050718", "#101238", "#3730a3", "#0e7490", "79, 70, 229", "165, 180, 252"),
+  th("holoteal", "Holo Teal", "🧊", "Neon Cyber", "#0e7490", "#059669", "#5eead4", "#34d399", "#e2f8f8", "#020b0e", "#062229", "#0e7490", "#047857", "14, 116, 144", "94, 234, 212"),
+  // Precious & Gold (8)
+  th("goldlux", "Obsidian Gold", "👑", "Precious & Gold", "#a16207", "#4338ca", "#facc15", "#fbbf24", "#fef3c7", "#090803", "#181205", "#422006", "#312e81", "161, 98, 7", "250, 204, 21"),
+  th("copper", "Cyber Bronze", "🪙", "Precious & Gold", "#b45309", "#0f766e", "#fbbf24", "#2dd4bf", "#fef0db", "#100803", "#211104", "#78350f", "#0f766e", "180, 83, 9", "251, 191, 36"),
+  th("champagne", "Champagne Luxe", "🥂", "Precious & Gold", "#92400e", "#b45309", "#fde68a", "#fbbf24", "#fef6e4", "#0d0904", "#241908", "#78350f", "#92400e", "146, 64, 14", "253, 230, 138"),
+  th("rosegold", "Rose Gold", "🌹", "Precious & Gold", "#9d174d", "#b45309", "#fda4af", "#fbbf24", "#fceef2", "#12060a", "#2b0b18", "#831843", "#78350f", "157, 23, 77", "253, 164, 175"),
+  th("platinum", "Platinum Mist", "💍", "Precious & Gold", "#475569", "#0284c7", "#e2e8f0", "#7dd3fc", "#eef2f7", "#06080d", "#121722", "#334155", "#0369a1", "71, 85, 105", "226, 232, 240"),
+  th("ambercrown", "Amber Crown", "🔶", "Precious & Gold", "#b45309", "#9a3412", "#fcd34d", "#fb923c", "#ffedd5", "#110702", "#261204", "#9a3412", "#b45309", "180, 83, 9", "252, 211, 77"),
+  th("brushedbrass", "Imperial Brass", "🏺", "Precious & Gold", "#854d0e", "#365314", "#eab308", "#a3e635", "#fef9c3", "#0a0802", "#1f1804", "#713f12", "#3f6212", "133, 77, 14", "234, 179, 8"),
+  th("diamond", "Diamond Ice", "💎", "Precious & Gold", "#1e40af", "#0891b2", "#bae6fd", "#a5f3fc", "#edf7ff", "#040914", "#0a1733", "#1e3a8a", "#0e7490", "30, 64, 175", "186, 230, 253"),
+  // Cosmic & Violet (9)
+  th("royal", "Royal Amethyst", "💜", "Cosmic & Violet", "#6d28d9", "#4f46e5", "#c084fc", "#818cf8", "#ede9fe", "#080314", "#180838", "#4c1d95", "#3730a3", "109, 40, 217", "192, 132, 252"),
+  th("ultraviolet", "Ultraviolet", "🎆", "Cosmic & Violet", "#a21caf", "#2563eb", "#e879f9", "#38bdf8", "#fae8ff", "#0e0314", "#240633", "#701a75", "#1d4ed8", "162, 28, 175", "232, 121, 249"),
+  th("quantum", "Quantum Plum", "🌀", "Cosmic & Violet", "#7e22ce", "#be185d", "#d8b4fe", "#f472b6", "#f5ecff", "#0b0312", "#200733", "#581c87", "#9d174d", "126, 34, 206", "216, 180, 254"),
+  th("singularity", "Void Violet", "🌌", "Cosmic & Violet", "#5b21b6", "#1d4ed8", "#a78bfa", "#60a5fa", "#ece8ff", "#040210", "#110829", "#4c1d95", "#1e3a8a", "91, 33, 182", "167, 139, 250"),
+  th("astral", "Astral Lavender", "✨", "Cosmic & Violet", "#6d28d9", "#0891b2", "#c4b5fd", "#67e8f9", "#f0edff", "#060412", "#171138", "#5b21b6", "#0e7490", "109, 40, 217", "196, 181, 253"),
+  th("midnight", "Starlight Indigo", "🌙", "Cosmic & Violet", "#3730a3", "#1e40af", "#818cf8", "#38bdf8", "#e6eaff", "#020412", "#090c2b", "#312e81", "#1e40af", "55, 48, 163", "129, 140, 248"),
+  th("supernova", "Supernova Berry", "💫", "Cosmic & Violet", "#86198f", "#4338ca", "#f0abfc", "#818cf8", "#fdf0ff", "#100314", "#28072b", "#701a75", "#3730a3", "134, 25, 143", "240, 171, 252"),
+  th("orchard", "Dark Mulberry", "🍇", "Cosmic & Violet", "#6b21a8", "#9d174d", "#d8b4fe", "#fb7185", "#f6ecfa", "#0d0311", "#23072b", "#581c87", "#831843", "107, 33, 168", "216, 180, 254"),
+  th("iris", "Iris Core", "🧿", "Cosmic & Violet", "#4f46e5", "#7c3aed", "#818cf8", "#c084fc", "#e8e9ff", "#040414", "#100e36", "#4338ca", "#6d28d9", "79, 70, 229", "129, 140, 248"),
+  // Fiery & Sunset (9)
+  th("solarflare", "Solar Flare", "☀️", "Fiery & Sunset", "#c2410c", "#d97706", "#fbbf24", "#fb923c", "#fff1e0", "#120702", "#2a0f04", "#9a3412", "#b45309", "217, 119, 6", "251, 191, 36"),
+  th("volcano", "Volcanic Lava", "🌋", "Fiery & Sunset", "#b91c1c", "#ea580c", "#f87171", "#fb923c", "#fee2e2", "#120303", "#290606", "#7f1d1d", "#c2410c", "220, 38, 38", "248, 113, 113"),
+  th("sunset", "Synth Sunset", "🌅", "Fiery & Sunset", "#e11d48", "#d97706", "#fb7185", "#fcd34d", "#ffe4e6", "#13050d", "#2a0819", "#9f1239", "#b45309", "225, 29, 72", "251, 113, 133"),
+  th("blossom", "Sakura Rose", "🌸", "Fiery & Sunset", "#be185d", "#9333ea", "#fb7185", "#e879f9", "#fce7f3", "#14040c", "#2e071d", "#9d174d", "#6b21a8", "219, 39, 119", "251, 113, 133"),
+  th("magenta", "Electric Rose", "🎀", "Fiery & Sunset", "#db2777", "#e11d48", "#f472b6", "#fb7185", "#fce7f3", "#14030d", "#2e051d", "#be185d", "#9f1239", "219, 39, 119", "244, 114, 182"),
+  th("crimsonfire", "Phoenix Red", "🔥", "Fiery & Sunset", "#dc2626", "#b91c1c", "#fca5a5", "#f87171", "#fee8e8", "#130304", "#2e0507", "#991b1b", "#c2410c", "220, 38, 38", "252, 165, 165"),
+  th("tangerine", "Tangerine Pulse", "🍊", "Fiery & Sunset", "#ea580c", "#db2777", "#fdba74", "#f472b6", "#fff0e5", "#130702", "#2b1204", "#c2410c", "#be185d", "234, 88, 12", "253, 186, 116"),
+  th("scarlet", "Crimson Lantern", "🏮", "Fiery & Sunset", "#991b1b", "#be185d", "#f87171", "#f472b6", "#fee9ea", "#110305", "#29050b", "#7f1d1d", "#9d174d", "153, 27, 27", "248, 113, 113"),
+  th("peach", "Coral Peach", "🍑", "Fiery & Sunset", "#c2410c", "#e11d48", "#fda4af", "#fdba74", "#ffece6", "#140605", "#2b0d09", "#9a3412", "#be123c", "194, 65, 12", "253, 164, 175"),
+  // Botanical & Oceanic (10)
+  th("arctic", "Arctic Frost", "❄️", "Botanical & Ocean", "#1d4ed8", "#0891b2", "#7dd3fc", "#a5f3fc", "#e6f4fa", "#040b14", "#08192d", "#1e3a8a", "#0e7490", "29, 78, 216", "125, 211, 252"),
+  th("mintnova", "Mint Nova", "🌿", "Botanical & Ocean", "#0d9488", "#16a34a", "#5eead4", "#4ade80", "#dcfce7", "#02100b", "#05261e", "#0f766e", "#15803d", "13, 148, 136", "94, 234, 212"),
+  th("oceanic", "Deep Oceanic", "🌊", "Botanical & Ocean", "#0f766e", "#1d4ed8", "#2dd4bf", "#60a5fa", "#dff6f9", "#020b14", "#041c2c", "#0f766e", "#1e40af", "15, 118, 110", "45, 212, 191"),
+  th("forest", "Alpine Pine", "🌲", "Botanical & Ocean", "#166534", "#0369a1", "#86efac", "#38bdf8", "#e3f5ea", "#030c06", "#041c0d", "#166534", "#0369a1", "22, 101, 52", "134, 239, 172"),
+  th("glacial", "Glacial Bay", "🗻", "Botanical & Ocean", "#0369a1", "#0f766e", "#7dd3fc", "#5eead4", "#e3f6fb", "#030b12", "#061b29", "#0369a1", "#0f766e", "3, 105, 161", "125, 211, 252"),
+  th("emeraldreef", "Turquoise Reef", "🪸", "Botanical & Ocean", "#0891b2", "#059669", "#67e8f9", "#6ee7b7", "#e0fbfc", "#020f12", "#042329", "#0e7490", "#047857", "8, 145, 178", "103, 232, 249"),
+  th("sage", "Zen Sage", "🍃", "Botanical & Ocean", "#3f6212", "#0f766e", "#bef264", "#5eead4", "#ecf7df", "#060d03", "#101f07", "#365314", "#0f766e", "63, 98, 18", "190, 242, 100"),
+  th("moss", "Neon Moss", "🌵", "Botanical & Ocean", "#4d7c0f", "#15803d", "#a3e635", "#4ade80", "#ecfccb", "#050d02", "#122405", "#3f6212", "#166534", "77, 124, 15", "163, 230, 53"),
+  th("pacific", "Pacific Surge", "⚓", "Botanical & Ocean", "#1e40af", "#0f766e", "#93c5fd", "#2dd4bf", "#e4f0ff", "#030814", "#081430", "#1e3a8a", "#0f766e", "30, 64, 175", "147, 197, 253"),
+  th("aurora", "Borealis Green", "☘️", "Botanical & Ocean", "#059669", "#4f46e5", "#6ee7b7", "#818cf8", "#e3fbf1", "#020e09", "#052619", "#047857", "#3730a3", "5, 150, 105", "110, 231, 183"),
+  // Architectural & Monolith (8)
+  th("titanium", "Titanium Steel", "🛡", "Architectural", "#334155", "#0284c7", "#cbd5e1", "#38bdf8", "#e2e8f0", "#070b12", "#0f172a", "#1e293b", "#0369a1", "51, 65, 85", "148, 163, 184"),
+  th("obsidian", "Obsidian Carbon", "🖤", "Architectural", "#1e293b", "#475569", "#e2e8f0", "#94a3b8", "#e5e9f0", "#030407", "#090b10", "#1e293b", "#334155", "30, 41, 59", "203, 213, 225"),
+  th("gunmetal", "Gunmetal Chrome", "⚙️", "Architectural", "#374151", "#6d28d9", "#d1d5db", "#a78bfa", "#eaecf0", "#06070a", "#111827", "#374151", "#4c1d95", "55, 65, 81", "209, 213, 219"),
+  th("nordic", "Nordic Slate", "🏔", "Architectural", "#475569", "#0f766e", "#cbd5e1", "#2dd4bf", "#e7edf3", "#05090e", "#0f172a", "#334155", "#0f766e", "71, 85, 105", "203, 213, 225"),
+  th("silver", "Mercury Silver", "🪙", "Architectural", "#4b5563", "#2563eb", "#e5e7eb", "#60a5fa", "#eceef2", "#07080d", "#111827", "#374151", "#1d4ed8", "75, 85, 99", "229, 231, 235"),
+  th("cobaltsteel", "Cobalt Alloy", "🔩", "Architectural", "#1e3a8a", "#475569", "#93c5fd", "#cbd5e1", "#e5ecf7", "#040710", "#0b1426", "#1e3a8a", "#334155", "30, 58, 138", "147, 197, 253"),
+  th("graphite", "Warm Graphite", "⬛", "Architectural", "#44403c", "#b45309", "#d6d3d1", "#fbbf24", "#edeae6", "#090807", "#1c1917", "#44403c", "#78350f", "68, 64, 60", "214, 211, 209"),
+  th("pearl", "Astral Pearl", "🤍", "Architectural", "#4338ca", "#475569", "#e0e7ff", "#94a3b8", "#f1f5f9", "#060812", "#1e1b4b", "#334155", "#0e7490", "67, 56, 202", "224, 231, 255"),
 ];
 
 const DAY_NAMES = [
@@ -486,34 +535,51 @@ function cycleNextTheme() {
 }
 
 function openThemePicker() {
+  const activeEl = document.activeElement?.id;
+  const selStart = activeEl === "themeSearchInp" ? document.activeElement.selectionStart : null;
   const cur = document.documentElement.getAttribute("data-accent") || "prism";
   const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-  openModal("🎨 Spatial Theme Studio (18 Spectrums)", `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
-      <div class="small muted">3 Core + 15 Custom Spectrums × Day/Night (36 Combinations)</div>
+  const cats = ["All", "Neon Cyber", "Precious & Gold", "Cosmic & Violet", "Fiery & Sunset", "Botanical & Ocean", "Architectural"];
+  const q = state.themeSearch.trim().toLowerCase();
+  const visible = THEMES.filter((t) => (state.themeCat === "All" || t.cat === state.themeCat) && (!q || `${t.name} ${t.cat}`.toLowerCase().includes(q)));
+
+  openModal(`🎨 Spatial Theme Studio (${THEMES.length} Themes)`, `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <input type="text" id="themeSearchInp" value="${esc(state.themeSearch)}" oninput="state.themeSearch=this.value;openThemePicker()" placeholder="Search ${THEMES.length} themes (gold, cyan, arctic, lava, obsidian)..." style="flex:1;min-width:210px;" />
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button class="btn btn-sm ${!isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('light', true);openThemePicker()">☀️ Day Prism</button>
-        <button class="btn btn-sm ${isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('dark', true);openThemePicker()">🌙 Night Void</button>
+        <button class="btn btn-sm ${!isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('light', true);openThemePicker()">☀️ Day</button>
+        <button class="btn btn-sm ${isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('dark', true);openThemePicker()">🌙 Night</button>
         <button class="btn btn-outline btn-sm" onclick="const r=THEMES[Math.floor(Math.random()*THEMES.length)];applyAccent(r.id, true);openThemePicker()">🎲 Random</button>
       </div>
     </div>
-    <div class="theme-grid">
-      ${THEMES.map((th) => {
-        const act = th.id === cur;
-        return `
-          <button class="theme-card ${act?"is-active":""}" onclick="applyAccent('${th.id}', true);openThemePicker()">
-            <div class="theme-swatch" style="background:linear-gradient(135deg, ${th.p} 0%, ${th.p2} 50%, ${th.pd} 100%);"></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:13px;">${th.icon} ${esc(th.name)}</strong>
-              ${act ? `<span class="badge badge-blue mono">Active</span>` : ""}
-            </div>
-            <div class="small muted">${esc(th.vibe)}</div>
-          </button>
-        `;
+    <div class="seg-bar" style="margin-bottom:12px;">
+      ${cats.map((c) => {
+        const cnt = c === "All" ? THEMES.length : THEMES.filter((x) => x.cat === c).length;
+        return `<button class="seg-btn ${state.themeCat===c?"active":""}" style="padding:5px 10px;font-size:11.5px;" onclick="state.themeCat='${c}';openThemePicker()">${c} (${cnt})</button>`;
       }).join("")}
     </div>
-    <div class="modal-actions"><button class="btn btn-primary" onclick="closeModal()">Done</button></div>
+    <div class="theme-grid">
+      ${visible.map((thObj) => {
+        const act = thObj.id === cur;
+        return `
+          <button class="theme-card ${act?"is-active":""}" onclick="applyAccent('${thObj.id}', true);openThemePicker()">
+            <div class="theme-swatch" style="background:linear-gradient(135deg, ${thObj.p} 0%, ${thObj.p2} 50%, ${thObj.pd} 100%);"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:12.5px;">${thObj.icon} ${esc(thObj.name)}</strong>
+              ${act ? `<span class="badge badge-blue mono">Active</span>` : ""}
+            </div>
+            <div class="small muted">${esc(thObj.cat)}</div>
+          </button>
+        `;
+      }).join("") || `<div class="small muted">No themes match "${esc(state.themeSearch)}".</div>`}
+    </div>
+    <div class="modal-actions"><span class="small muted" style="margin-right:auto;">${THEMES.length} themes × Day/Night = ${THEMES.length * 2} styles · Shortcut: T</span><button class="btn btn-primary" onclick="closeModal()">Done</button></div>
   `, true);
+
+  if (activeEl === "themeSearchInp") {
+    const inp = document.getElementById("themeSearchInp");
+    if (inp) { inp.focus(); if (selStart != null) inp.setSelectionRange(selStart, selStart); }
+  }
 }
 
 function initNeuralCanvas() {
@@ -2430,9 +2496,9 @@ function renderCmdResults(q) {
     { label: "LeetCode Cards (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
     { label: "LinkedIn Banner PNG Generator & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Visualizer", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
-    { label: "Open 18-Theme Studio Palette (Prism, Emerald, Gold, Cyber...)", meta: "Key T", act: "closeCmdPalette();openThemePicker()" },
+    { label: `Open Spatial Theme Studio (${THEMES.length} Themes)`, meta: "Key T", act: "closeCmdPalette();openThemePicker()" },
     { label: "Toggle Night Vision / Day Prism Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
-    ...THEMES.map((th) => ({ label: `Theme: ${th.icon} ${th.name} (${th.vibe})`, meta: "18 Themes", act: `closeCmdPalette();applyAccent('${th.id}', true)` })),
+    ...THEMES.map((thObj) => ({ label: `Theme: ${thObj.icon} ${thObj.name} (${thObj.cat})`, meta: `${THEMES.length} Themes`, act: `closeCmdPalette();applyAccent('${thObj.id}', true)` })),
   ].filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
   if (term.length >= 2) {
     state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => items.push({ label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`, meta: t.category, act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})` }));
