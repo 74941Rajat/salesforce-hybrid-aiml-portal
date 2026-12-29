@@ -268,7 +268,7 @@ a:hover { text-decoration: underline; }
   background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3);
   border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
 }
-.term-chip:hover { background: rgba(56, 189, 248, 0.26); color: #fff; }
+.term-chip:hover, .term-chip.active { background: linear-gradient(135deg, #4338ca, #0284c7); border-color: transparent; color: #fff; font-weight: 700; }
 
 /* Banner Cockpit Strip */
 .cockpit-banner {
@@ -289,16 +289,16 @@ a:hover { text-decoration: underline; }
 
 /* Floating Spatial Quick Dock */
 .floating-dock {
-  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 35;
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 35;
+  display: flex; align-items: center; gap: 4px; padding: 4px 6px;
   background: var(--surface-glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border-strong); border-radius: 999px; box-shadow: var(--shadow-lg);
   max-width: calc(100vw - 24px); overflow-x: auto;
 }
 .dock-btn {
   border: none; background: transparent; color: var(--text); font-family: inherit;
-  font-size: 12.5px; font-weight: 700; padding: 7px 13px; border-radius: 999px;
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+  font-size: 12px; font-weight: 700; padding: 6px 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
   transition: background 0.14s, transform 0.14s;
 }
 .dock-btn:hover { background: var(--primary-soft); color: var(--primary); transform: translateY(-2px); }

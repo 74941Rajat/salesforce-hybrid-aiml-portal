@@ -345,7 +345,7 @@ function streamCopilot(mode, instant = false) {
   const msg = textMap[mode] || textMap.plan;
   const el = document.getElementById("copilotOut");
   if (!el) return;
-  document.querySelectorAll(".term-chip").forEach((b) => b.style.background = b.dataset.cmode === mode ? "rgba(56, 189, 248, 0.34)" : "");
+  document.querySelectorAll(".term-chip").forEach((b) => b.classList.toggle("active", b.dataset.cmode === mode));
   if (instant) { el.innerHTML = `${esc(msg)}<span class="term-cursor"></span>`; return; }
   let idx = 0;
   el.innerHTML = `<span class="term-cursor"></span>`;
