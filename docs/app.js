@@ -1,4 +1,4 @@
-/* Hybrid ML + GenAI 72-Week Career Portal (Salesforce Dev -> ₹42-70 LPA) */
+/* Hybrid AI/ML Studio — Top-Nav Bento & Master-Detail Workspace (Salesforce Dev -> ₹42-70 LPA) */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
@@ -6,6 +6,8 @@ const state = {
   db: null,
   activeView: "hub",
   snapWeek: null,
+  hubQueueMode: "focus",
+  headlineIdx: 0,
   roadmap: { phase: "", week: "1", cat: "ALL", status: "ALL", q: "" },
   dsaTab: "dsa",
   dsaFilter: { pattern: "ALL", diff: "ALL", status: "ALL", q: "" },
@@ -13,14 +15,14 @@ const state = {
   timerInterval: null,
 };
 
-const VIEW_META = {
-  hub: ["Today & Hub", "Salesforce (3 yrs) -> Hybrid ML + GenAI Engineer (₹42-70 LPA Target)"],
-  roadmap: ["72-Week Hybrid Roadmap", "Phases 1-6 (14-18 Months) · Rule of Proof: Learn -> Build -> Explain"],
-  brand: ["Brand & Marketing Hub", "Build market visibility in parallel: LinkedIn copy-paste kit + weekly habits"],
-  gates: ["Certifications & Phase Proof Gates", "Selective certifications + mandatory Exit Proof Tests per phase"],
-  projects: ["4 Flagship Hybrid Projects", "CRM Lead Scoring, LoRA vs RAG, Permission-Aware SF RAG & Hybrid Capstone"],
-  dsa: ["DSA & 18 System Designs", "150-200 LeetCode target (+7d revisions) + 9 LLM & 9 Hybrid ML SysDesign cases"],
-  pipeline: ["₹42-70L Offer Pipeline & Backup", "Tier 1-4 company targeting, overlapping final rounds, negotiation & JSON/CSV export"],
+const VIEW_SUBS = {
+  hub: "72-Week Deep Learning, ML + GenAI Mastery Workspace · Rule of Proof",
+  roadmap: "Phases 1-6 Master-Detail Planner · Switch any week from the Phase Rail",
+  brand: "Creator Studio: LinkedIn Headlines, Experience Bullets, About, Post 1 & Cold Outreach",
+  gates: "Selective 4-Cert Strategy + 6 Mandatory Exit Proof Tests",
+  projects: "4 Flagship Hybrid Showcase Builds — Quantitative Eval Benchmarks",
+  dsa: "150-200 LeetCode (+7d Spaced Repetition) + 18 LLM & Hybrid ML System Designs",
+  pipeline: "₹42-70 LPA Employer Tiers, Negotiation Rules, Interview Pipeline & Export",
 };
 
 function esc(s) {
@@ -138,7 +140,7 @@ function refreshAll() {
   const st = computeStats();
   document.getElementById("sidePct").textContent = `${st.pct}%`;
   document.getElementById("sideBar").style.width = `${Math.min(100, st.pct)}%`;
-  document.getElementById("sideTasks").textContent = `${st.done} / ${st.total.toLocaleString()} tasks`;
+  document.getElementById("sideTasks").textContent = `${st.done} / ${st.total.toLocaleString()}`;
   document.getElementById("pillStreak").textContent = `🔥 ${st.streak}d Streak`;
   document.getElementById("pillPace").textContent = `⏱ ${st.pace} hrs/wk`;
   document.getElementById("pillWeek").textContent = `Week ${String(st.currentWeek).padStart(2, "0")}`;
@@ -174,12 +176,9 @@ function renderTimerBanner() {
 
 function switchView(v) {
   state.activeView = v;
-  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${v}`));
-  const [title, sub] = VIEW_META[v];
-  document.getElementById("pageTitle").textContent = title;
-  document.getElementById("pageSub").textContent = sub;
-  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("pageSub").textContent = VIEW_SUBS[v] || "";
   renderActiveView();
 }
 
@@ -195,42 +194,60 @@ function renderActiveView() {
   else if (v === "pipeline") renderPipeline();
 }
 
-function taskCardHTML(t, startStr, todayStr) {
+function taskRowHTML(t, startStr, todayStr) {
   const dt = addDays(startStr, t.day_offset);
   const isToday = dt === todayStr;
   const isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
-  const cls = ["task-card"];
+  const cls = ["task-row"];
   if (t.done) cls.push("is-done");
   else if (isRunning) cls.push("is-running");
   else if (isToday) cls.push("is-today");
 
-  const actTxt = t.actual_hrs != null ? `${Number(t.actual_hrs).toFixed(2)}h actual` : "Not logged";
-  const timeTxt = t.start_time ? `(${t.start_time}${t.end_time ? " - " + t.end_time : " running"})` : "";
+  const actTxt = t.actual_hrs != null ? `${Number(t.actual_hrs).toFixed(2)}h` : "—";
+  const timeTxt = t.start_time ? `(${t.start_time}${t.end_time ? "–" + t.end_time : " live"})` : "";
 
   return `
     <div class="${cls.join(" ")}">
-      <div class="task-main">
-        <div class="task-badges">
-          <span class="badge badge-teal">${esc(t.category)}</span>
-          <span class="badge">${esc(t.day_name)} · ${dt}</span>
-          ${isToday && !t.done ? '<span class="badge badge-cyan">TODAY</span>' : ""}
-          ${t.done ? '<span class="badge badge-green">✓ Done</span>' : ""}
-          ${isRunning ? '<span class="badge badge-amber">⏱ Running</span>' : ""}
-        </div>
-        <div class="task-topic">${esc(t.topic)}</div>
-        <div class="task-desc">${esc(t.description)}</div>
-        <div class="task-meta">
-          <span>✅ <strong>Done when:</strong> ${esc(t.done_when)}</span>
-          <span>⏱ <strong>Plan:</strong> ${Number(t.planned_hrs).toFixed(2)}h · <strong>Actual:</strong> ${actTxt} ${esc(timeTxt)}</span>
-          ${t.notes ? `<span>📝 <em>${esc(t.notes)}</em></span>` : ""}
+      <div class="task-check-wrap">
+        <button class="check-circle" title="${t.done ? "Mark pending" : "Mark done"}" onclick="toggleTask(${t.id})">${t.done ? "✓" : ""}</button>
+        <div class="task-main">
+          <div class="task-badges">
+            <span class="badge badge-indigo">${esc(t.category)}</span>
+            <span class="badge mono">${esc(t.day_name)} · ${dt}</span>
+            ${isToday && !t.done ? '<span class="badge badge-accent">TODAY</span>' : ""}
+            ${isRunning ? '<span class="badge badge-amber">⏱ RUNNING</span>' : ""}
+          </div>
+          <div class="task-topic">${esc(t.topic)}</div>
+          <div class="task-desc">${esc(t.description)}</div>
+          <div class="task-meta">
+            <span>✅ ${esc(t.done_when)}</span>
+            <span class="mono">⏱ Plan ${Number(t.planned_hrs).toFixed(2)}h · Act ${actTxt} ${esc(timeTxt)}</span>
+            ${t.notes ? `<span>📝 <em>${esc(t.notes)}</em></span>` : ""}
+          </div>
         </div>
       </div>
       <div class="task-btns">
-        ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="startTaskTimer(${t.id})">▶ Start Timer</button>` : ""}
-        <button class="btn ${t.done ? "btn-outline" : "btn-success"} btn-sm" onclick="toggleTask(${t.id})">${t.done ? "↩ Undo" : "✓ Mark Done"}</button>
-        <button class="btn btn-outline btn-sm" onclick="openTaskModal(${t.id})">✎ Log / Note</button>
+        ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="startTaskTimer(${t.id})">▶ Start</button>` : ""}
+        <button class="btn ${t.done ? "btn-outline" : "btn-success"} btn-sm" onclick="toggleTask(${t.id})">${t.done ? "↩ Undo" : "✓ Done"}</button>
+        <button class="btn btn-outline btn-sm" onclick="openTaskModal(${t.id})">✎ Log</button>
       </div>
     </div>
+  `;
+}
+
+function renderDonutSVG(pct, label) {
+  const r = 42;
+  const c = 2 * Math.PI * r;
+  const dashOffset = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
+  return `
+    <svg width="108" height="108" viewBox="0 0 108 108" style="flex-shrink:0;">
+      <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="10" />
+      <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--primary)" stroke-width="10"
+        stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
+        transform="rotate(-90 54 54)" />
+      <text x="54" y="53" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="18" font-weight="800" fill="var(--text)">${pct}%</text>
+      <text x="54" y="69" text-anchor="middle" font-size="10" font-weight="600" fill="var(--muted)">${esc(label)}</text>
+    </svg>
   `;
 }
 
@@ -245,8 +262,8 @@ function renderWeekBarSVG(wkNum) {
     });
   }
   const maxV = Math.max(4, ...days.map((x) => Math.max(x.p, x.a)));
-  const w = 520, h = 205, pL = 34, pB = 30, pT = 14, pR = 10;
-  const cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 18;
+  const w = 500, h = 196, pL = 34, pB = 28, pT = 12, pR = 10;
+  const cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 16;
   let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">`;
   for (let i = 0; i <= 4; i++) {
     const val = (maxV / 4) * i;
@@ -257,76 +274,119 @@ function renderWeekBarSVG(wkNum) {
   days.forEach((d, i) => {
     const cx = pL + i * slot + slot / 2;
     const hp = (d.p / maxV) * cH, ha = (d.a / maxV) * cH;
-    svg += `<rect x="${cx - bw - 2}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="3" fill="#0284c7"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
-    svg += `<rect x="${cx + 2}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="3" fill="#0d9488"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
-    svg += `<text x="${cx}" y="${h - 10}" text-anchor="middle" font-size="11" fill="var(--muted)">${d.label}</text>`;
+    svg += `<rect x="${cx - bw - 2}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="4" fill="#4338ca"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
+    svg += `<rect x="${cx + 2}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="#059669"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
+    svg += `<text x="${cx}" y="${h - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${d.label}</text>`;
   });
   svg += `</svg>`;
   return svg;
 }
 
-// --- VIEW 1: HUB ---
+// --- VIEW 1: TODAY & HUB (EDITORIAL BENTO + 6-PHASE STEPPER) ---
 function renderHub() {
   const st = computeStats();
-  const { settings, phases, tasks, weeks, pipeline } = state.db;
+  const { settings, phases, tasks, weeks, pipeline, marketing_weekly } = state.db;
   const sw = state.snapWeek || st.currentWeek;
   const wm = weeks.find((w) => w.week === sw);
 
-  const queue = [];
-  const seen = new Set();
-  tasks.filter((t) => addDays(st.startStr, t.day_offset) === st.todayStr).forEach((t) => { seen.add(t.id); queue.push(t); });
-  tasks.filter((t) => t.week === st.currentWeek && !t.done).forEach((t) => {
-    if (!seen.has(t.id) && queue.length < 6) { seen.add(t.id); queue.push(t); }
-  });
+  const todayQueue = tasks.filter((t) => addDays(st.startStr, t.day_offset) === st.todayStr);
+  const weekOpenQueue = tasks.filter((t) => t.week === st.currentWeek && !t.done).slice(0, 6);
+  const queue = state.hubQueueMode === "week"
+    ? tasks.filter((t) => t.week === st.currentWeek)
+    : (() => {
+        const res = [];
+        const seen = new Set();
+        todayQueue.forEach((t) => { seen.add(t.id); res.push(t); });
+        weekOpenQueue.forEach((t) => { if (!seen.has(t.id) && res.length < 6) { seen.add(t.id); res.push(t); } });
+        return res;
+      })();
 
   const bestOffer = pipeline.reduce((mx, p) => Math.max(mx, Number(p.offer_lpa || 0)), 0);
 
   document.getElementById("view-hub").innerHTML = `
-    <div class="alert-banner alert-teal">
-      <div>
-        <strong>Core Positioning:</strong> <em>"ML + GenAI Engineer | PyTorch, RAG, LLM Evals | Salesforce Developer (3 yrs)"</em>
-        <div class="small muted">Rule of Proof: Learn -> Build -> Explain publicly. Do not advance phases until you pass the Exit Proof Test.</div>
+    <div class="bento-hero">
+      <div class="card hero-ink-card">
+        <div>
+          <span class="hero-kicker">Positioning Anchor · Hybrid Profile</span>
+          <h2 class="hero-quote">"ML + GenAI Engineer | PyTorch, RAG, LLM Evals | Salesforce Developer (3 yrs)"</h2>
+          <p class="hero-sub">Rule of Proof: <strong>Learn -> Build -> Explain publicly.</strong> Never move to the next phase until its Exit Proof Test passes.</p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-hero btn-sm" onclick="state.roadmap.week='${st.currentWeek}';switchView('roadmap')">Open Week ${String(st.currentWeek).padStart(2,"0")} Plan →</button>
+          <button class="btn btn-hero-ghost btn-sm" onclick="switchView('brand')">Copy LinkedIn Kit</button>
+        </div>
       </div>
-      <button class="btn btn-primary btn-sm" onclick="switchView('brand')">Open LinkedIn Kit →</button>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:10px;">
+          <h3 class="card-title">72-Week Telemetry</h3>
+          <span class="badge badge-indigo mono">Best Streak: ${st.bestStreak}d</span>
+        </div>
+        <div class="donut-row">
+          ${renderDonutSVG(st.pct, "OVERALL")}
+          <div class="donut-metrics">
+            <div class="metric-line"><span class="muted">Tasks Done</span><strong class="mono">${st.done} / ${st.total.toLocaleString()}</strong></div>
+            <div class="metric-line"><span class="muted">Hours Logged</span><strong class="mono">${st.aHrs.toFixed(1)}h / ${st.pHrs}h</strong></div>
+            <div class="metric-line"><span class="muted">Weekly Pace</span><strong class="mono">${st.pace}h / ${settings.weekly_hrs_target}h wk</strong></div>
+            <div class="metric-line"><span class="muted">Study Days</span><strong class="mono">${st.activeDays} active days</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:6px;">
+          <h3 class="card-title">Package Ladder</h3>
+          <span class="badge badge-accent mono">Best: ₹${bestOffer}L</span>
+        </div>
+        <div class="ladder-list">
+          <div class="ladder-step is-peak">
+            <div><strong style="font-size:12.5px;">Hybrid ML + GenAI Peak</strong><div class="small" style="opacity:0.85;">Target at 3–6 YOE</div></div>
+            <strong class="mono">₹${settings.target_lpa}–${settings.stretch_lpa}L</strong>
+          </div>
+          <div class="ladder-step is-step1">
+            <div><strong style="font-size:12.5px;">Step-1 Interim Role</strong><div class="small" style="opacity:0.85;">GCC / Funded AI Startup</div></div>
+            <strong class="mono">₹${settings.floor_lpa}–30L</strong>
+          </div>
+          <div class="ladder-step">
+            <span class="small muted">Pipeline Target List</span>
+            <strong class="mono small">${pipeline.length} / 50 co.</strong>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <div class="grid-4">
-      <div class="kpi-card">
-        <div class="kpi-label">72-Week Progress</div>
-        <div class="kpi-val">${st.pct}%</div>
-        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, st.pct)}%"></div></div>
-        <div class="kpi-sub" style="margin-top:6px;">${st.done} / ${st.total.toLocaleString()} tasks · Best Streak: ${st.bestStreak}d</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Hours &amp; Weekly Pace</div>
-        <div class="kpi-val">${st.aHrs.toFixed(1)}h <span class="muted small">/ ${st.pHrs}h</span></div>
-        <div class="kpi-sub">Pace: <strong>${st.pace} hrs/wk</strong> (Target ${settings.weekly_hrs_target}h)</div>
-        <div class="kpi-sub">Active study days: ${st.activeDays}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Projects, Certs &amp; DSA</div>
-        <div class="kpi-val">${st.prjDone}/4 <span class="muted small">Projects ·</span> ${st.lcSolved} <span class="muted small">DSA</span></div>
-        <div class="kpi-sub">${st.certsDone} Certs earned · ${st.sdDone}/18 SysDesigns</div>
-        <div class="kpi-sub">${st.overdue > 0 ? `<span style="color:var(--red);font-weight:700;">${st.overdue} DSA revisions due!</span>` : "DSA revisions up to date ✓"}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Package Target Bands</div>
-        <div class="kpi-val">₹${settings.target_lpa}-${settings.stretch_lpa} <span class="muted small">LPA</span></div>
-        <div class="kpi-sub">Step-1 Interim Target: ₹${settings.floor_lpa}-30 LPA</div>
-        <div class="kpi-sub">Best Pipeline Offer: <strong>₹${bestOffer} LPA</strong></div>
-      </div>
+    <div class="phase-stepper">
+      ${[1,2,3,4,5,6].map((p) => {
+        const pt = tasks.filter((x) => x.phase === p);
+        const pd = pt.filter((x) => x.done).length;
+        const pct = pt.length ? Math.round((pd / pt.length) * 100) : 0;
+        const info = phases[String(p)];
+        const isCurr = tasks.find((t) => !t.done)?.phase === p;
+        const shortName = info.name.replace(/^Phase \d+:\s*/, "");
+        return `
+          <button class="phase-tile ${isCurr ? "is-current" : ""}" onclick="state.roadmap.phase='${p}';state.roadmap.week='';switchView('roadmap')">
+            <div class="phase-tile-top"><span>PHASE 0${p}</span><span class="mono">${pd}/${pt.length}</span></div>
+            <div class="phase-tile-name">${esc(shortName)}</div>
+            <div class="progress-track"><div class="progress-fill ${pct===100?"is-green":""}" style="width:${pct}%"></div></div>
+            <div class="small muted mono" style="margin-top:5px;">${esc(info.weeks)} · ${pct}%</div>
+          </button>
+        `;
+      }).join("")}
     </div>
 
-    <div class="grid-2">
+    <div class="bento-workbench">
       <div class="card">
         <div class="card-head">
           <div>
-            <h3 class="card-title">Today &amp; Next Up (Week ${String(st.currentWeek).padStart(2, "0")})</h3>
-            <div class="muted small">Start timer before studying, or Mark Done when verified</div>
+            <h3 class="card-title">Study Workbench · Week ${String(st.currentWeek).padStart(2, "0")}</h3>
+            <div class="muted small">Check circles mark complete, or launch Live Timer while studying</div>
           </div>
-          <button class="btn btn-outline btn-sm" onclick="state.roadmap.week='${st.currentWeek}';switchView('roadmap')">Full Week →</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${state.hubQueueMode==="focus"?"btn-primary":"btn-outline"}" onclick="state.hubQueueMode='focus';renderHub()">Today + Next Up</button>
+            <button class="btn btn-sm ${state.hubQueueMode==="week"?"btn-primary":"btn-outline"}" onclick="state.hubQueueMode='week';renderHub()">All Week ${String(st.currentWeek).padStart(2,"0")}</button>
+          </div>
         </div>
-        <div class="task-list">${queue.map((t) => taskCardHTML(t, st.startStr, st.todayStr)).join("")}</div>
+        <div class="queue-list">${queue.map((t) => taskRowHTML(t, st.startStr, st.todayStr)).join("")}</div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:16px;">
@@ -334,9 +394,9 @@ function renderHub() {
           <div class="card-head">
             <div>
               <h3 class="card-title">Week ${String(sw).padStart(2, "0")}: ${esc(wm ? wm.theme : "")}</h3>
-              <div class="muted small">Planned (Blue) vs Actual (Teal) hours by day</div>
+              <div class="muted small">Planned (<span style="color:#4338ca;font-weight:700;">Indigo</span>) vs Actual (<span style="color:#059669;font-weight:700;">Emerald</span>) hrs</div>
             </div>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:5px;">
               <button class="icon-btn" onclick="state.snapWeek=Math.max(1,state.snapWeek-1);renderHub()">‹</button>
               <button class="icon-btn" onclick="state.snapWeek=Math.min(72,state.snapWeek+1);renderHub()">›</button>
             </div>
@@ -346,25 +406,19 @@ function renderHub() {
 
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title">6 Phases &amp; Proof Gates (14-18 Months)</h3>
-            <button class="btn btn-ghost btn-sm" onclick="switchView('gates')">View Proof Tests →</button>
+            <h3 class="card-title">Skills &amp; Visibility Pulse</h3>
+            <button class="btn btn-outline btn-sm" onclick="switchView('gates')">Proof Tests →</button>
           </div>
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            ${[1,2,3,4,5,6].map((p) => {
-              const pt = tasks.filter((x) => x.phase === p);
-              const pd = pt.filter((x) => x.done).length;
-              const pct = pt.length ? Math.round((pd / pt.length) * 100) : 0;
-              const info = phases[String(p)];
-              return `
-                <div>
-                  <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
-                    <strong>${esc(info.name)} <span class="muted">(${esc(info.weeks)})</span></strong>
-                    <span class="muted">${pd}/${pt.length} (${pct}%)</span>
-                  </div>
-                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-                </div>
-              `;
-            }).join("")}
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="metric-line"><span>🚀 Hybrid Projects Shipped</span><strong class="mono">${st.prjDone} / 4</strong></div>
+            <div class="metric-line"><span>⚡ LeetCode Solved (150–200 goal)</span><strong class="mono">${st.lcSolved} solved</strong></div>
+            <div class="metric-line"><span>📐 LLM + ML SysDesigns</span><strong class="mono">${st.sdDone} / 18</strong></div>
+            <div class="metric-line"><span>🎓 Selective Certifications</span><strong class="mono">${st.certsDone} certified</strong></div>
+            <div class="metric-line"><span>📣 Public Posts / Articles</span><strong class="mono">${marketing_weekly.posts || 0} posts · ${marketing_weekly.articles || 0} art</strong></div>
+            <div class="metric-line">
+              <span>⏰ +7d DSA Revision Status</span>
+              <strong>${st.overdue > 0 ? `<button class="btn btn-danger btn-sm" onclick="state.dsaTab='dsa';state.dsaFilter.status='Overdue';switchView('dsa')">${st.overdue} Due Now →</button>` : '<span style="color:var(--green);font-weight:700;">All Caught Up ✓</span>'}</strong>
+            </div>
           </div>
         </div>
       </div>
@@ -372,8 +426,11 @@ function renderHub() {
   `;
 }
 
-// --- VIEW 2: 72-WEEK ROADMAP ---
+// --- VIEW 2: 72-WEEK ROADMAP (MASTER-DETAIL RAIL + SCHEDULE) ---
 function renderRoadmap() {
+  const activeId = document.activeElement?.id;
+  const selStart = activeId === "rmQ" ? document.activeElement.selectionStart : null;
+
   const f = state.roadmap;
   const st = computeStats();
   const { tasks, weeks, phases } = state.db;
@@ -401,20 +458,11 @@ function renderRoadmap() {
     byDay.get(t.abs_day).push(t);
   });
 
+  const railWeeks = f.phase ? weeks.filter((w) => w.phase === Number(f.phase)) : weeks;
+
   document.getElementById("view-roadmap").innerHTML = `
     <div class="filter-bar">
-      <select id="rmPhase">
-        <option value="">All Phases (1-6)</option>
-        ${[1,2,3,4,5,6].map((p) => `<option value="${p}" ${f.phase==p?"selected":""}>${esc(phases[String(p)].name)}</option>`).join("")}
-      </select>
-      <div style="display:flex;align-items:center;gap:4px;">
-        <button class="icon-btn" id="rmPrev">‹</button>
-        <select id="rmWeek">
-          <option value="">All 72 Weeks</option>
-          ${weeks.map((w) => `<option value="${w.week}" ${f.week==w.week?"selected":""}>${w.week_label} (P${w.phase})</option>`).join("")}
-        </select>
-        <button class="icon-btn" id="rmNext">›</button>
-      </div>
+      <input type="text" class="grow" id="rmQ" placeholder="Search RAG, Karpathy, Agentforce, SHAP, MCP..." value="${esc(f.q)}" />
       <select id="rmCat">
         <option value="ALL">All Categories</option>
         ${cats.map((c) => `<option value="${esc(c)}" ${f.cat===c?"selected":""}>${esc(c)}</option>`).join("")}
@@ -425,160 +473,231 @@ function renderRoadmap() {
         <option value="Pending" ${f.status==="Pending"?"selected":""}>Pending</option>
         <option value="Done" ${f.status==="Done"?"selected":""}>Done</option>
       </select>
-      <input type="text" class="grow" id="rmQ" placeholder="Search RAG, Karpathy, Agentforce, SHAP, MCP..." value="${esc(f.q)}" />
       <button class="btn btn-outline btn-sm" id="rmReset">Reset</button>
     </div>
 
-    ${wm ? `
-      <div class="card" style="margin-bottom:16px;background:var(--primary-soft);border-color:transparent;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <div>
-            <div class="small" style="font-weight:700;color:var(--primary);">${esc(wm.phase_name)}</div>
-            <h2 style="margin:2px 0 4px;font-size:18px;">${esc(wm.week_label)}: ${esc(wm.theme)}</h2>
-            <div class="small muted">🎯 <strong>Deliverable:</strong> ${esc(wm.deliverable)} · ⚡ <strong>DSA Target:</strong> ${wm.dsa_target} · 📣 <strong>Posts Target:</strong> ${wm.posts_target}</div>
-          </div>
-          <div style="text-align:right;">
-            <strong>${filtered.filter((x)=>x.done).length} / ${filtered.length} done</strong>
-            <div class="small muted">${filtered.reduce((a,b)=>a+(b.actual_hrs||0),0).toFixed(2)} / ${filtered.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)} hrs</div>
-          </div>
+    <div class="split-layout">
+      <aside class="week-rail">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:13px;">Phase &amp; 72-Week Rail</strong>
+          <button class="btn btn-ghost btn-sm" id="rmAllWeeks">${!f.week ? "All Shown" : "Show All"}</button>
         </div>
-      </div>
-    ` : `<div class="muted small" style="margin-bottom:10px;">Showing ${filtered.length} tasks</div>`}
+        <div class="phase-pills">
+          <button class="phase-chip ${!f.phase?"active":""}" data-rmphase="">All</button>
+          ${[1,2,3,4,5,6].map((p) => `<button class="phase-chip ${f.phase==p?"active":""}" data-rmphase="${p}">P${p}</button>`).join("")}
+        </div>
+        <div class="week-rail-list">
+          ${railWeeks.map((w) => {
+            const wt = tasks.filter((x) => x.week === w.week);
+            const wd = wt.filter((x) => x.done).length;
+            const wp = wt.length ? Math.round((wd / wt.length) * 100) : 0;
+            const activeW = String(f.week) === String(w.week);
+            return `
+              <button class="week-chip-btn ${activeW?"active":""}" data-rmweek="${w.week}">
+                <div class="week-chip-top">
+                  <span>${esc(w.week_label)} · P${w.phase}</span>
+                  <span class="mono small muted">${wd}/${wt.length}</span>
+                </div>
+                <div class="week-chip-theme">${esc(w.theme)}</div>
+                <div class="progress-track" style="height:4px;"><div class="progress-fill ${wp===100?"is-green":""}" style="width:${wp}%"></div></div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+      </aside>
 
-    ${Array.from(byDay.entries()).map(([absD, dTasks]) => {
-      const s = dTasks[0];
-      const dt = addDays(st.startStr, s.day_offset);
-      return `
-        <div class="day-group">
-          <div class="day-header">
-            <div><strong>Day ${String(absD).padStart(3,"0")} · ${esc(s.day_name)}</strong> <span class="muted small">${dt} · Week ${String(s.week).padStart(2,"0")}</span></div>
-            <div class="small"><strong>${dTasks.filter(x=>x.done).length}/${dTasks.length} done</strong> · ${dTasks.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)}h planned</div>
+      <div>
+        ${wm ? `
+          <div class="card" style="margin-bottom:14px;background:var(--primary-soft);border-color:transparent;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div class="small" style="font-weight:700;color:var(--primary-text);">${esc(wm.phase_name)}</div>
+                <h2 style="margin:2px 0 4px;font-size:18px;color:var(--primary-text);">${esc(wm.week_label)}: ${esc(wm.theme)}</h2>
+                <div class="small muted">🎯 <strong>Deliverable:</strong> ${esc(wm.deliverable)} · ⚡ <strong>DSA Target:</strong> ${wm.dsa_target} · 📣 <strong>Posts:</strong> ${wm.posts_target}</div>
+              </div>
+              <div style="text-align:right;display:flex;align-items:center;gap:10px;">
+                <button class="icon-btn" id="rmPrev">‹</button>
+                <div>
+                  <strong class="mono">${filtered.filter((x)=>x.done).length} / ${filtered.length} done</strong>
+                  <div class="small muted mono">${filtered.reduce((a,b)=>a+(b.actual_hrs||0),0).toFixed(2)} / ${filtered.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)} hrs</div>
+                </div>
+                <button class="icon-btn" id="rmNext">›</button>
+              </div>
+            </div>
           </div>
-          <div class="task-list">${dTasks.map((t) => taskCardHTML(t, st.startStr, st.todayStr)).join("")}</div>
-        </div>
-      `;
-    }).join("")}
+        ` : `
+          <div class="alert-banner alert-indigo" style="margin-bottom:14px;">
+            <span>${f.phase ? `<strong>${esc(phases[String(f.phase)].name)}</strong> · ` : ""}Showing <strong>${filtered.length} tasks</strong>${f.q ? ` matching "${esc(f.q)}"` : ""}</span>
+            <button class="btn btn-primary btn-sm" onclick="state.roadmap.week='${st.currentWeek}';state.roadmap.phase='';state.roadmap.q='';renderRoadmap()">Jump to Week ${String(st.currentWeek).padStart(2,"0")}</button>
+          </div>
+        `}
+
+        ${Array.from(byDay.entries()).map(([absD, dTasks]) => {
+          const s = dTasks[0];
+          const dt = addDays(st.startStr, s.day_offset);
+          return `
+            <div class="day-section">
+              <div class="day-section-head">
+                <div><strong>Day ${String(absD).padStart(3,"0")} · ${esc(s.day_name)}</strong> <span class="muted small mono">${dt} · Week ${String(s.week).padStart(2,"0")}</span></div>
+                <div class="small mono"><strong>${dTasks.filter(x=>x.done).length}/${dTasks.length} done</strong> · ${dTasks.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)}h planned</div>
+              </div>
+              <div class="day-section-body queue-list">${dTasks.map((t) => taskRowHTML(t, st.startStr, st.todayStr)).join("")}</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
   `;
 
-  document.getElementById("rmPhase").onchange = (e) => { state.roadmap.phase = e.target.value; state.roadmap.week = ""; renderRoadmap(); };
-  document.getElementById("rmWeek").onchange = (e) => { state.roadmap.week = e.target.value; state.roadmap.phase = ""; renderRoadmap(); };
   document.getElementById("rmCat").onchange = (e) => { state.roadmap.cat = e.target.value; renderRoadmap(); };
   document.getElementById("rmStat").onchange = (e) => { state.roadmap.status = e.target.value; renderRoadmap(); };
-  document.getElementById("rmQ").oninput = (e) => {
+  const qEl = document.getElementById("rmQ");
+  qEl.oninput = (e) => {
     state.roadmap.q = e.target.value;
     if (e.target.value.trim().length > 1) state.roadmap.week = "";
     clearTimeout(window._rQ); window._rQ = setTimeout(renderRoadmap, 200);
   };
-  document.getElementById("rmPrev").onclick = () => { state.roadmap.week = String(Math.max(1, Number(state.roadmap.week || st.currentWeek) - 1)); state.roadmap.phase = ""; renderRoadmap(); };
-  document.getElementById("rmNext").onclick = () => { state.roadmap.week = String(Math.min(72, Number(state.roadmap.week || st.currentWeek) + 1)); state.roadmap.phase = ""; renderRoadmap(); };
+  if (activeId === "rmQ" && selStart != null) {
+    qEl.focus();
+    qEl.setSelectionRange(selStart, selStart);
+  }
+  document.getElementById("rmAllWeeks").onclick = () => { state.roadmap.week = ""; renderRoadmap(); };
   document.getElementById("rmReset").onclick = () => { state.roadmap = { phase: "", week: String(st.currentWeek), cat: "ALL", status: "ALL", q: "" }; renderRoadmap(); };
+  document.querySelectorAll("[data-rmphase]").forEach((b) => {
+    b.onclick = () => { state.roadmap.phase = b.dataset.rmphase; state.roadmap.week = ""; renderRoadmap(); };
+  });
+  document.querySelectorAll("[data-rmweek]").forEach((b) => {
+    b.onclick = () => { state.roadmap.week = b.dataset.rmweek; state.roadmap.q = ""; renderRoadmap(); };
+  });
+  const prev = document.getElementById("rmPrev"), next = document.getElementById("rmNext");
+  if (prev) prev.onclick = () => { state.roadmap.week = String(Math.max(1, Number(state.roadmap.week || st.currentWeek) - 1)); renderRoadmap(); };
+  if (next) next.onclick = () => { state.roadmap.week = String(Math.min(72, Number(state.roadmap.week || st.currentWeek) + 1)); renderRoadmap(); };
 }
 
-// --- VIEW 3: BRAND & MARKETING HUB ---
+// --- VIEW 3: BRAND STUDIO (SIDE RAIL CHECKLIST + INTERACTIVE COPY DECK) ---
 function renderBrand() {
   const { brand_kit, marketing_weekly } = state.db;
   const doneChk = brand_kit.profile_checklist.filter((x) => x.done).length;
   const chkPct = Math.round((doneChk / brand_kit.profile_checklist.length) * 100);
+  const hl = brand_kit.headlines[state.headlineIdx] || brand_kit.headlines[0];
+  const expText = Array.isArray(brand_kit.experience_bullets)
+    ? brand_kit.experience_bullets.map((b) => `• ${b}`).join("\n")
+    : String(brand_kit.experience_bullets || "");
 
   const counters = [
-    ["posts", "LinkedIn Posts (Target 2-3/wk)"],
-    ["comments", "Thoughtful Comments (5-10/wk)"],
-    ["articles", "In-Depth Articles (1/mo)"],
-    ["demos", "2-3m Demo Videos"],
-    ["oss_prs", "Open-Source PRs"],
-    ["meetups", "Meetups & Hackathons"],
+    ["posts", "LinkedIn Posts (2-3/wk)"],
+    ["comments", "Comments (5-10/wk)"],
+    ["articles", "Articles (1/month)"],
+    ["demos", "Demo Clips (2-3m)"],
+    ["oss_prs", "OSS PRs Merged"],
+    ["meetups", "Meetups / Hackathons"],
   ];
 
   document.getElementById("view-brand").innerHTML = `
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">LinkedIn Profile Setup Checklist</h3>
-            <div class="muted small">${doneChk} / ${brand_kit.profile_checklist.length} completed (${chkPct}%)</div>
+    <div class="studio-split">
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Profile Readiness</h3>
+              <div class="muted small">${doneChk} / ${brand_kit.profile_checklist.length} completed</div>
+            </div>
+            <strong class="mono">${chkPct}%</strong>
+          </div>
+          <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-green" style="width:${chkPct}%"></div></div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            ${brand_kit.profile_checklist.map((item) => `
+              <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);">
+                <input type="checkbox" style="width:auto;margin-top:3px;" ${item.done ? "checked" : ""} onchange="toggleProfileCheck('${esc(item.id)}')" />
+                <span style="font-size:12.5px;${item.done ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(item.item)}</span>
+              </label>
+            `).join("")}
           </div>
         </div>
-        <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill" style="width:${chkPct}%"></div></div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          ${brand_kit.profile_checklist.map((item) => `
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:6px 8px;border-radius:8px;background:var(--surface-2);">
-              <input type="checkbox" style="width:auto;" ${item.done ? "checked" : ""} onchange="toggleProfileCheck('${esc(item.id)}')" />
-              <span style="${item.done ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(item.item)}</span>
-            </label>
-          `).join("")}
-        </div>
-      </div>
 
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">Cumulative Visibility &amp; Marketing Scoreboard</h3>
-            <div class="muted small">Goal by Phase 4-6: 25+ posts, 3-4+ articles, demo clips, 1+ OSS PR</div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Visibility Scoreboard</h3>
+              <div class="muted small">Goal by Phase 4-6: 25+ posts, 3-4+ articles</div>
+            </div>
           </div>
-        </div>
-        <div class="grid-2" style="gap:10px;margin-bottom:0;">
-          ${counters.map(([k, lbl]) => `
-            <div class="copy-box" style="margin-bottom:0;">
-              <div class="small muted">${lbl}</div>
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
-                <strong style="font-size:20px;">${marketing_weekly[k] || 0}</strong>
-                <div style="display:flex;gap:4px;">
-                  <button class="icon-btn" onclick="bumpMarketing('${k}', -1)">-</button>
-                  <button class="btn btn-primary btn-sm" onclick="bumpMarketing('${k}', 1)">+1</button>
+          <div class="grid-2" style="gap:10px;margin-bottom:0;">
+            ${counters.map(([k, lbl]) => `
+              <div class="copy-box" style="margin-bottom:0;">
+                <div class="small muted">${lbl}</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
+                  <strong class="mono" style="font-size:20px;">${marketing_weekly[k] || 0}</strong>
+                  <div style="display:flex;gap:4px;">
+                    <button class="icon-btn" onclick="bumpMarketing('${k}', -1)">-</button>
+                    <button class="btn btn-primary btn-sm" onclick="bumpMarketing('${k}', 1)">+1</button>
+                  </div>
                 </div>
               </div>
-            </div>
-          `).join("")}
+            `).join("")}
+          </div>
         </div>
       </div>
-    </div>
 
-    <div class="grid-2">
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:12px;">1-Click Copy: LinkedIn Headlines by Phase</h3>
-        ${brand_kit.headlines.map((h, i) => `
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">LinkedIn Headline Switcher (By Phase)</h3>
+            <button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button>
+          </div>
+          <div class="subtabs" style="margin-bottom:10px;">
+            ${brand_kit.headlines.map((h, i) => `
+              <button class="subtab ${i === state.headlineIdx ? "active" : ""}" style="padding:5px 12px;font-size:12px;" onclick="state.headlineIdx=${i};renderBrand()">${esc(h.stage.split(" ")[0])} ${esc(h.stage.split(" ")[1] || "")}</button>
+            `).join("")}
+          </div>
+          <div class="copy-box" style="margin-bottom:10px;">
+            <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)}</div>
+            <p class="copy-text" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p>
+          </div>
           <div class="copy-box">
             <div class="copy-box-head">
-              <span class="badge badge-teal">${esc(h.stage)}</span>
-              <button class="btn btn-outline btn-sm" onclick="copyText(${i}, 'headline')">📋 Copy</button>
+              <span class="badge badge-indigo">Top 8–10 LinkedIn Skills Order</span>
+              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy Skills</button>
             </div>
-            <p class="copy-text"><strong>${esc(h.text)}</strong></p>
+            <p class="copy-text mono small">${esc(brand_kit.skills_order)}</p>
           </div>
-        `).join("")}
-
-        <div class="copy-box">
-          <div class="copy-box-head">
-            <span class="badge badge-teal">Top Skills Order</span>
-            <button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button>
-          </div>
-          <p class="copy-text">${esc(brand_kit.skills_order)}</p>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:12px;">1-Click Copy: About, Experience &amp; Outreach</h3>
-        <div class="copy-box">
-          <div class="copy-box-head">
-            <span class="badge badge-teal">LinkedIn About Section</span>
-            <button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button>
-          </div>
-          <p class="copy-text small">${esc(brand_kit.about_section)}</p>
         </div>
 
-        <div class="copy-box">
-          <div class="copy-box-head">
-            <span class="badge badge-teal">Post 1 Starter (Week 1 Intro)</span>
-            <button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button>
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:12px;">Copy-Paste Copy Deck</h3>
+          <div class="copy-box">
+            <div class="copy-box-head">
+              <span class="badge badge-indigo">LinkedIn About Section</span>
+              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button>
+            </div>
+            <p class="copy-text small">${esc(brand_kit.about_section)}</p>
           </div>
-          <p class="copy-text small">${esc(brand_kit.post1_template)}</p>
-        </div>
 
-        <div class="copy-box">
-          <div class="copy-box-head">
-            <span class="badge badge-teal">Hiring Manager Cold Outreach Template</span>
-            <button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button>
+          <div class="copy-box">
+            <div class="copy-box-head">
+              <span class="badge badge-accent">Salesforce Experience Bullets (Metrics Pattern)</span>
+              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button>
+            </div>
+            <p class="copy-text small">${esc(expText)}</p>
           </div>
-          <p class="copy-text small">${esc(brand_kit.outreach_template)}</p>
+
+          <div class="grid-2" style="margin-bottom:0;">
+            <div class="copy-box" style="margin-bottom:0;">
+              <div class="copy-box-head">
+                <span class="badge badge-indigo">Week 1 Post Starter</span>
+                <button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button>
+              </div>
+              <p class="copy-text small">${esc(brand_kit.post1_template)}</p>
+            </div>
+
+            <div class="copy-box" style="margin-bottom:0;">
+              <div class="copy-box-head">
+                <span class="badge badge-green">Hiring Manager Cold Outreach</span>
+                <button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button>
+              </div>
+              <p class="copy-text small">${esc(brand_kit.outreach_template)}</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -593,6 +712,7 @@ function copyText(idx, kind) {
   else if (kind === "skills") txt = bk.skills_order;
   else if (kind === "post1") txt = bk.post1_template;
   else if (kind === "outreach") txt = bk.outreach_template;
+  else if (kind === "exp") txt = Array.isArray(bk.experience_bullets) ? bk.experience_bullets.map((b) => `• ${b}`).join("\n") : String(bk.experience_bullets || "");
   navigator.clipboard.writeText(txt).then(() => toast("📋 Copied to clipboard!"));
 }
 
@@ -615,23 +735,26 @@ function renderGates() {
     <div class="card" style="margin-bottom:18px;">
       <div class="card-head">
         <div>
-          <h3 class="card-title">Selective Certifications (2-3 Certs Max — Projects &amp; Interviews Win Offers)</h3>
-          <div class="muted small">Always verify current exam names &amp; retirement dates on official Salesforce / AWS / Microsoft pages before booking.</div>
+          <h3 class="card-title">Selective Certifications Ribbon (2–3 Max — Projects &amp; Interviews Win Offers)</h3>
+          <div class="muted small">Always verify current exam names &amp; retirement dates on official Salesforce / AWS / Microsoft sites before booking.</div>
         </div>
       </div>
-      <div class="grid-2" style="margin-bottom:0;">
+      <div class="grid-4" style="margin-bottom:0;">
         ${certifications.map((c) => {
-          const b = c.status === "Certified" ? "badge-green" : c.status === "Studying" || c.status === "Booked" ? "badge-amber" : "badge-teal";
+          const b = c.status === "Certified" ? "badge-green" : c.status === "Studying" || c.status === "Booked" ? "badge-amber" : "badge-indigo";
           return `
-            <div class="copy-box" style="margin-bottom:0;">
-              <div class="copy-box-head">
-                <span class="badge ${b}">${esc(c.priority)} · ${esc(c.target_phase)}</span>
-                <select style="width:auto;" onchange="updateCertStatus('${esc(c.id)}', this.value)">
-                  ${["Not started","Studying","Booked","Certified","Skipped"].map((s)=>`<option value="${s}" ${c.status===s?"selected":""}>${s}</option>`).join("")}
-                </select>
+            <div class="copy-box" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+              <div>
+                <div class="copy-box-head">
+                  <span class="badge ${b}">${esc(c.priority)}</span>
+                  <span class="small muted mono">${esc(c.target_phase)}</span>
+                </div>
+                <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${esc(c.name)}</div>
+                <div class="small muted">${esc(c.why)}</div>
               </div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:4px;">${esc(c.name)}</div>
-              <div class="small muted">${esc(c.why)}</div>
+              <select onchange="updateCertStatus('${esc(c.id)}', this.value)">
+                ${["Not started","Studying","Booked","Certified","Skipped"].map((s)=>`<option value="${s}" ${c.status===s?"selected":""}>${s}</option>`).join("")}
+              </select>
             </div>
           `;
         }).join("")}
@@ -641,28 +764,28 @@ function renderGates() {
     <div class="card">
       <div class="card-head">
         <div>
-          <h3 class="card-title">Rule of Proof: 6 Mandatory Phase Exit Tests</h3>
-          <div class="muted small">Do not advance to the next phase until you can check off every proof test item cleanly.</div>
+          <h3 class="card-title">Rule of Proof: 6 Mandatory Phase Exit Gates</h3>
+          <div class="muted small">Pass every verification bullet before advancing to the next phase.</div>
         </div>
       </div>
-      <div class="grid-2" style="margin-bottom:0;">
+      <div class="grid-3" style="margin-bottom:0;">
         ${[1,2,3,4,5,6].map((p) => {
           const ph = phases[String(p)];
           const checkedCount = ph.proof_test.filter((_, idx) => proof_passed[`p${p}_${idx}`]).length;
           const allPass = checkedCount === ph.proof_test.length;
           return `
-            <div class="copy-box" style="margin-bottom:0;border-left:4px solid ${allPass ? "var(--green)" : "var(--primary)"};">
+            <div class="copy-box" style="margin-bottom:0;border-top:3px solid ${allPass ? "var(--green)" : "var(--primary)"};">
               <div class="copy-box-head">
-                <strong>${esc(ph.name)} (${esc(ph.weeks)})</strong>
-                <span class="badge ${allPass ? "badge-green" : "badge-amber"}">${checkedCount}/${ph.proof_test.length} Passed</span>
+                <strong style="font-size:13.5px;">${esc(ph.name)}</strong>
+                <span class="badge ${allPass ? "badge-green" : "badge-amber"} mono">${checkedCount}/${ph.proof_test.length}</span>
               </div>
-              <div class="small muted" style="margin-bottom:8px;">${esc(ph.goal)}</div>
+              <div class="small muted" style="margin-bottom:8px;">${esc(ph.weeks)} · ${esc(ph.goal)}</div>
               <div style="display:flex;flex-direction:column;gap:6px;">
                 ${ph.proof_test.map((pt, idx) => {
                   const key = `p${p}_${idx}`;
                   const ok = !!proof_passed[key];
                   return `
-                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12.5px;">
+                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;">
                       <input type="checkbox" style="width:auto;margin-top:3px;" ${ok ? "checked" : ""} onchange="toggleProof('${key}')" />
                       <span style="${ok ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(pt)}</span>
                     </label>
@@ -688,30 +811,35 @@ function toggleProof(key) {
   renderGates();
 }
 
-// --- VIEW 5: 4 HYBRID PROJECTS ---
+// --- VIEW 5: 4 HYBRID PROJECTS SHOWCASE ---
 function renderProjects() {
   const { projects } = state.db;
   document.getElementById("view-projects").innerHTML = `
-    <div class="alert-banner alert-teal">
-      <span><strong>What Commands ₹42-70 LPA:</strong> Put numbers in every project — e.g. <em>"Reduced hallucination rate from 18% to 6% using reranking &amp; citation checks"</em> or <em>"Cut cost per query 40% via model routing"</em>.</span>
+    <div class="alert-banner alert-indigo">
+      <span><strong>What Commands ₹42–70 LPA:</strong> Lead every project with measured numbers — e.g. <em>"Reduced hallucination rate from 18% to 6% with reranking &amp; citations"</em> or <em>"Cut query cost 40% via model routing"</em>.</span>
     </div>
     <div class="grid-2">
-      ${projects.map((p) => {
-        const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-teal";
+      ${projects.map((p, idx) => {
+        const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-indigo";
         return `
-          <div class="card">
-            <div class="card-head">
-              <span class="badge badge-teal">${esc(p.id)} · ${esc(p.phase)}</span>
-              <span class="badge ${bCls}">${esc(p.status)}</span>
+          <div class="card project-card">
+            <div class="project-num">0${idx + 1}</div>
+            <div>
+              <div class="card-head">
+                <span class="badge badge-indigo">${esc(p.id)} · ${esc(p.phase)}</span>
+                <span class="badge ${bCls}">${esc(p.status)}</span>
+              </div>
+              <h3 style="margin:0 0 8px;font-size:17px;">${esc(p.name)}</h3>
+              <div class="small muted" style="margin-bottom:8px;">🛠 <strong>Stack:</strong> ${esc(p.stack)}</div>
+              <div class="small" style="margin-bottom:10px;">💡 <strong>Hiring Proof:</strong> ${esc(p.proof_focus)}</div>
+              <div class="metric-highlight">
+                <div><strong>🎯 Target Eval:</strong> ${esc(p.target_metric)}</div>
+                ${p.actual_metric ? `<div style="margin-top:4px;color:var(--green-text);"><strong>📈 Measured Actual:</strong> ${esc(p.actual_metric)}</div>` : ""}
+              </div>
             </div>
-            <h3 style="margin:0 0 6px;font-size:16px;">${esc(p.name)}</h3>
-            <div class="small muted" style="margin-bottom:6px;">🛠 <strong>Stack:</strong> ${esc(p.stack)}</div>
-            <div class="small" style="margin-bottom:6px;">💡 <strong>Why It Wins:</strong> ${esc(p.proof_focus)}</div>
-            <div class="small" style="margin-bottom:8px;">🎯 <strong>Target Metric:</strong> ${esc(p.target_metric)}</div>
-            ${p.actual_metric ? `<div class="small" style="color:var(--green-text);font-weight:700;margin-bottom:8px;">📈 Actual: ${esc(p.actual_metric)}</div>` : ""}
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
               <div class="small">
-                ${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : ""}
+                ${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : '<span class="muted">No repo link yet</span>'}
                 ${p.demo_url ? ` · <a href="${esc(p.demo_url)}" target="_blank">Live Demo ↗</a>` : ""}
                 ${p.article_url ? ` · <a href="${esc(p.article_url)}" target="_blank">Article ↗</a>` : ""}
               </div>
@@ -774,10 +902,10 @@ function renderDSA() {
       <div class="pattern-grid">
         ${patCards.map((x) => `
           <div class="pattern-card ${f.pattern === x.p ? "active" : ""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderDSA();">
-            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px;">
-              <span>${esc(x.p)}</span><span>${x.sol}/${x.tot}</span>
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:5px;">
+              <span>${esc(x.p)}</span><span class="mono">${x.sol}/${x.tot}</span>
             </div>
-            <div class="progress-track"><div class="progress-fill" style="width:${x.pct}%"></div></div>
+            <div class="progress-track"><div class="progress-fill ${x.pct===100?"is-green":""}" style="width:${x.pct}%"></div></div>
           </div>
         `).join("")}
       </div>
@@ -807,8 +935,8 @@ function renderDSA() {
                   <td><span class="badge">${esc(r.pattern)}</span></td>
                   <td><span class="badge ${dCls}">${esc(r.difficulty)}</span></td>
                   <td>${isSolved(r) ? `<span class="badge badge-green">${esc(r.solved_alone)}</span>` : '<span class="muted small">Pending</span>'}</td>
-                  <td>${r.time_min ? `${r.time_min}m` : "—"}</td>
-                  <td>${r.revisit_date || "—"} ${isSolved(r) ? `<div><span class="badge ${rCls}">${rs}</span></div>` : ""}</td>
+                  <td class="mono">${r.time_min ? `${r.time_min}m` : "—"}</td>
+                  <td class="mono">${r.revisit_date || "—"} ${isSolved(r) ? `<div><span class="badge ${rCls}">${rs}</span></div>` : ""}</td>
                   <td class="small">${esc(r.key_idea || "—")}</td>
                   <td style="white-space:nowrap;">
                     <button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r) ? "Edit" : "Log"}</button>
@@ -832,14 +960,14 @@ function renderDSA() {
           <tbody>
             ${sysdesign.filter(x => state.sysFilter === "ALL" || x.category === state.sysFilter).map((s) => `
               <tr>
-                <td><strong>${esc(s.id)}</strong></td>
-                <td><span class="badge badge-teal">${esc(s.category)}</span></td>
-                <td class="small">${esc(s.when)}</td>
+                <td class="mono"><strong>${esc(s.id)}</strong></td>
+                <td><span class="badge badge-indigo">${esc(s.category)}</span></td>
+                <td class="small mono">${esc(s.when)}</td>
                 <td><strong>${esc(s.name)}</strong></td>
                 <td class="small muted">${esc(s.tradeoffs)}</td>
                 <td><span class="badge ${s.practiced==="Yes"?"badge-green":"badge"}">${esc(s.practiced)}</span></td>
                 <td><span class="badge ${s.mocked==="Yes"?"badge-green":"badge"}">${esc(s.mocked)}</span></td>
-                <td>${s.confidence ? `${s.confidence}/5` : "—"}</td>
+                <td class="mono">${s.confidence ? `${s.confidence}/5` : "—"}</td>
                 <td><button class="btn btn-outline btn-sm" onclick="openSDModal('${esc(s.id)}')">Edit</button></td>
               </tr>
             `).join("")}
@@ -866,44 +994,46 @@ function renderPipeline() {
 
   document.getElementById("view-pipeline").innerHTML = `
     <div class="grid-4">
-      <div class="kpi-card"><div class="kpi-label">Target Companies</div><div class="kpi-val">${pipeline.length} <span class="muted small">/ 50</span></div><div class="kpi-sub">Tier 1-3 Focus (Tier 4 fallback)</div></div>
-      <div class="kpi-card"><div class="kpi-label">Active Loops</div><div class="kpi-val">${activeCount}</div><div class="kpi-sub">Batch final rounds to overlap!</div></div>
-      <div class="kpi-card"><div class="kpi-label">Offers in Hand</div><div class="kpi-val">${offerCount}</div><div class="kpi-sub">2-3 competing offers = +20-40%</div></div>
-      <div class="kpi-card"><div class="kpi-label">Best Offer (LPA)</div><div class="kpi-val">₹${best} LPA</div><div class="kpi-sub">Target: ₹${settings.target_lpa}-${settings.stretch_lpa} LPA</div></div>
+      <div class="kpi-card"><div class="kpi-label">Target Companies</div><div class="kpi-val">${pipeline.length}<span class="muted small">/50</span></div><div class="kpi-sub">Tier 1-3 Priority</div></div>
+      <div class="kpi-card"><div class="kpi-label">Active Loops</div><div class="kpi-val">${activeCount}</div><div class="kpi-sub">Time final rounds together</div></div>
+      <div class="kpi-card"><div class="kpi-label">Offers in Hand</div><div class="kpi-val">${offerCount}</div><div class="kpi-sub">Multiple offers = +20–40%</div></div>
+      <div class="kpi-card"><div class="kpi-label">Best Offer (LPA)</div><div class="kpi-val">₹${best}L</div><div class="kpi-sub">Goal: ₹${settings.target_lpa}–${settings.stretch_lpa} LPA</div></div>
     </div>
 
-    <div class="grid-2">
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:10px;">Target Employer Tiers (Apply Tiers 1-3 First)</h3>
-        <ul class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
-          <li><strong>Tier 1 (Highest Pay + RSUs):</strong> Global Tech &amp; AI Labs (Google, Atlassian, Uber, Adobe, Salesforce, Databricks) — high bar, aim ₹42-70 LPA Hybrid.</li>
-          <li><strong>Tier 2 (Fastest Growth + ESOPs):</strong> Funded AI Startups &amp; SaaS Unicorns — reward deployed evals &amp; end-to-end shipping.</li>
-          <li><strong>Tier 3 (Best Pay/Attainability Balance):</strong> US/EU GCCs in Pune, Bangalore &amp; Hyderabad — value enterprise CRM/data depth (₹22-35L+ step-1).</li>
-          <li><strong>Tier 4 (Fallback Only):</strong> Salesforce Partners (Accenture, Deloitte, Slalom) — Agentforce entry route, lower ceiling.</li>
-        </ul>
+    <div class="grid-4">
+      <div class="card" style="border-top:3px solid var(--primary);">
+        <span class="badge badge-indigo">TIER 1 · HIGHEST PAY + RSUs</span>
+        <h4 style="margin:8px 0 6px;">Global Tech &amp; AI Labs</h4>
+        <p class="small muted" style="margin:0;">Google, Atlassian, Uber, Adobe, Salesforce, Databricks — high interview bar, ₹42–70 LPA hybrid ceiling.</p>
       </div>
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:10px;">Negotiation Rules (+20-40% Leverage)</h3>
-        <ul class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
-          <li><strong>Start applying in Phase 4 (Month 4+ / W47)</strong> once Permission-Aware SF RAG (P3) is live—never wait to feel 100% ready.</li>
-          <li><strong>Time applications in waves</strong> so 3-4 final rounds land in the same 2-week window.</li>
-          <li><strong>Never share your current Salesforce CTC first:</strong> anchor on role scope &amp; market range (verify current bands on Levels.fyi / Glassdoor / Naukri).</li>
-          <li><strong>Negotiate the full package:</strong> Base + Joining Bonus + ESOP/RSU + Level/Title.</li>
-        </ul>
+      <div class="card" style="border-top:3px solid var(--accent);">
+        <span class="badge badge-accent">TIER 2 · ESOP UPSIDE</span>
+        <h4 style="margin:8px 0 6px;">Funded AI Startups &amp; SaaS</h4>
+        <p class="small muted" style="margin:0;">Value shipped end-to-end RAG/agents, latency/cost eval numbers &amp; product ownership.</p>
+      </div>
+      <div class="card" style="border-top:3px solid var(--green);">
+        <span class="badge badge-green">TIER 3 · BEST BALANCE</span>
+        <h4 style="margin:8px 0 6px;">US/EU GCCs (Pune / BLR / HYD)</h4>
+        <p class="small muted" style="margin:0;">Strong base + balance; enterprise CRM &amp; permissions expertise converts well (₹22–35L+ step-1).</p>
+      </div>
+      <div class="card" style="border-top:3px solid var(--border-strong);">
+        <span class="badge">TIER 4 · FALLBACK ROUTE</span>
+        <h4 style="margin:8px 0 6px;">Salesforce Consultancies</h4>
+        <p class="small muted" style="margin:0;">Accenture, Deloitte, Slalom — fastest Agentforce entry, lowest compensation ceiling.</p>
       </div>
     </div>
 
     <div class="card" style="margin-bottom:18px;">
       <div class="card-head">
         <div>
-          <h3 class="card-title">30-50 Company Outreach &amp; Interview Pipeline</h3>
-          <div class="muted small">Track hiring managers, referrals, +7d follow-ups &amp; competing offers</div>
+          <h3 class="card-title">30–50 Company Outreach &amp; Interview Pipeline</h3>
+          <div class="muted small">Apply in waves starting Phase 4 (Week 47+) · Anchor on scope/market band, never share current CTC first</div>
         </div>
         <button class="btn btn-primary" onclick="openPipelineModal(null)">+ Add Target Company</button>
       </div>
       ${pipeline.length === 0 ? `
-        <div class="alert-banner alert-teal">
-          <span>Build your 30-50 target list (GCCs, funded AI startups, Salesforce AI, global product firms) here.</span>
+        <div class="alert-indigo alert-banner" style="margin-bottom:0;">
+          <span>Build your 30–50 company target pipeline here so final rounds overlap in a 2-week negotiation window.</span>
           <button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button>
         </div>
       ` : `
@@ -920,8 +1050,8 @@ function renderPipeline() {
                     <td class="small">${esc(p.role)}</td>
                     <td class="small muted">${esc(p.contact)}</td>
                     <td><span class="badge ${sCls}">${esc(p.stage)}</span></td>
-                    <td class="small">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td>
-                    <td><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td>
+                    <td class="small mono">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td>
+                    <td class="mono"><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td>
                     <td class="small">${esc(p.next_action || "—")}</td>
                     <td style="white-space:nowrap;">
                       <button class="btn btn-outline btn-sm" onclick="openPipelineModal(${p.id})">Edit</button>
@@ -949,7 +1079,7 @@ function renderPipeline() {
       </div>
       <div class="card">
         <h3 class="card-title" style="margin-bottom:10px;">Backup, Restore &amp; CSV Export</h3>
-        <p class="small muted">All changes save automatically in your browser (<code>localStorage</code>). Export JSON to sync across phone and laptop, or export CSV for Excel.</p>
+        <p class="small muted">All changes auto-save locally in your browser (<code>localStorage</code>). Export JSON to move across devices, or export CSV for Excel.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
           <button class="btn btn-success" onclick="exportCSV()">⬇ Export CSV (Excel)</button>
           <button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button>
@@ -1214,8 +1344,7 @@ function importJSON(ev) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
-  document.getElementById("btnMenu").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
+  document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
   document.getElementById("btnTheme").addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark", true));
   document.getElementById("btnQuickBackup").addEventListener("click", exportJSON);
   document.getElementById("btnModalClose").addEventListener("click", closeModal);
