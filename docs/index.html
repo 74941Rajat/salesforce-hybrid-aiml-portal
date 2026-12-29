@@ -3,110 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hybrid AI/ML Studio — Salesforce Dev to ₹42-70 LPA</title>
+  <title>CareerOS — Salesforce to Hybrid ML + GenAI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="studio-shell">
-    <header class="studio-header">
-      <div class="header-inner">
-        <div class="header-top">
-          <div class="brand-cluster">
-            <div class="brand-mark">HM</div>
-            <div>
-              <div class="brand-row">
-                <h1 class="brand-name">Hybrid AI/ML Studio</h1>
-                <span class="brand-chip">3 YOE Salesforce -> ₹42-70 LPA</span>
-              </div>
-              <p class="brand-tagline" id="pageSub">72-Week Deep Learning, ML + GenAI Mastery Workspace · Rule of Proof</p>
-            </div>
-          </div>
-
-          <div class="header-telemetry">
-            <div class="telemetry-pill" title="Tasks completed">
-              <span class="tel-label">Tasks</span>
-              <strong class="mono" id="sideTasks">0 / 1,512</strong>
-            </div>
-            <div class="telemetry-pill telemetry-streak" id="pillStreak">🔥 0d Streak</div>
-            <div class="telemetry-pill telemetry-pace" id="pillPace">⏱ 0.0 hrs/wk</div>
-            <div class="telemetry-pill telemetry-week" id="pillWeek">Week 01</div>
-            <button class="btn btn-ghost btn-sm" id="btnTheme" title="Toggle Dark / Light Theme">🌙 Dark</button>
-            <button class="btn btn-outline btn-sm" id="btnQuickBackup" title="Download JSON Backup">⬇ Backup</button>
+  <div class="app">
+    <header class="navbar">
+      <div class="navbar-inner">
+        <div class="brand" onclick="switchView('hub')" role="button" tabindex="0">
+          <div class="logo-mark">AI</div>
+          <div class="brand-meta">
+            <div class="brand-title">CareerOS</div>
+            <div class="brand-sub">Salesforce → ₹42–70L Hybrid AI</div>
           </div>
         </div>
 
-        <nav class="top-nav" id="navList" aria-label="Workspace Sections">
-          <button class="nav-tab active" data-view="hub">
-            <span class="tab-num">01</span><span>Today &amp; Hub</span>
+        <nav class="nav-tabs" id="navList" aria-label="Main Navigation">
+          <button class="nav-pill active" data-view="hub">Today</button>
+          <button class="nav-pill" data-view="roadmap">Roadmap <span class="nav-subchip" id="navWeekChip">W01</span></button>
+          <button class="nav-pill" data-view="prove">Build &amp; Prove</button>
+          <button class="nav-pill" data-view="practice">
+            Practice <span class="nav-alert hidden" id="badgeOverdue">0</span>
           </button>
-          <button class="nav-tab" data-view="roadmap">
-            <span class="tab-num">02</span><span>72-Week Plan</span>
-          </button>
-          <button class="nav-tab" data-view="brand">
-            <span class="tab-num">03</span><span>Brand Studio</span>
-          </button>
-          <button class="nav-tab" data-view="gates">
-            <span class="tab-num">04</span><span>Certs &amp; Proof Gates</span>
-          </button>
-          <button class="nav-tab" data-view="projects">
-            <span class="tab-num">05</span><span>4 Hybrid Projects</span>
-          </button>
-          <button class="nav-tab" data-view="dsa">
-            <span class="tab-num">06</span><span>DSA &amp; 18 SysDesign</span>
-            <span class="nav-badge hidden" id="badgeOverdue">0</span>
-          </button>
-          <button class="nav-tab" data-view="pipeline">
-            <span class="tab-num">07</span><span>₹42-70L Pipeline &amp; Export</span>
-          </button>
+          <button class="nav-pill" data-view="career">Career &amp; Brand</button>
         </nav>
+
+        <div class="nav-actions">
+          <button class="cmd-trigger" id="btnCmdOpen" title="Quick Search & Jump (Ctrl+K)">
+            <span>🔍 Search</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <span class="streak-chip" id="pillStreak" title="Active Study Streak">🔥 0d</span>
+          <button class="icon-pill" id="btnTheme" title="Toggle Dark / Light Mode">🌙</button>
+        </div>
       </div>
     </header>
 
-    <div class="timer-dock hidden" id="timerBanner">
-      <div class="timer-dock-inner">
-        <div class="timer-left">
+    <div class="focus-bar hidden" id="timerBanner">
+      <div class="focus-bar-inner">
+        <div class="focus-bar-left">
           <span class="pulse-dot"></span>
-          <div>
-            <div class="timer-label">LIVE FOCUS SESSION</div>
-            <div class="timer-task" id="timerTaskTitle">...</div>
+          <div class="min-0">
+            <div class="focus-kicker">FOCUS SESSION ACTIVE</div>
+            <div class="focus-title" id="timerTaskTitle">...</div>
           </div>
         </div>
-        <div class="timer-right">
-          <div class="timer-clock mono" id="timerClock">00:00:00</div>
-          <button class="btn btn-success btn-sm" id="btnTimerDone">✓ Complete &amp; Log</button>
+        <div class="focus-bar-right">
+          <span class="focus-clock mono" id="timerClock">00:00:00</span>
+          <button class="btn btn-emerald btn-sm" id="btnTimerDone">✓ Complete</button>
           <button class="btn btn-amber btn-sm" id="btnTimerPause">⏸ Pause</button>
-          <button class="btn btn-ghost-light btn-sm" id="btnTimerCancel">✕ Cancel</button>
+          <button class="btn btn-glass btn-sm" id="btnTimerCancel">Cancel</button>
         </div>
       </div>
     </div>
 
-    <main class="workspace">
-      <div class="view-title-strip hidden" aria-hidden="true">
-        <span id="pageTitle">Today &amp; Hub</span>
-        <span id="sidePct">0%</span>
-        <div id="sideBar"></div>
+    <main class="main">
+      <div class="hidden" aria-hidden="true">
+        <span id="sidePct"></span><div id="sideBar"></div><span id="sideTasks"></span>
+        <span id="pillPace"></span><span id="pillWeek"></span>
       </div>
 
       <section class="view active" id="view-hub"></section>
       <section class="view" id="view-roadmap"></section>
-      <section class="view" id="view-brand"></section>
-      <section class="view" id="view-gates"></section>
-      <section class="view" id="view-projects"></section>
-      <section class="view" id="view-dsa"></section>
-      <section class="view" id="view-pipeline"></section>
+      <section class="view" id="view-prove"></section>
+      <section class="view" id="view-practice"></section>
+      <section class="view" id="view-career"></section>
     </main>
   </div>
 
+  <!-- Slide-Over Inspector Drawer (Task Details, Notes & Time Logger) -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop">
+    <aside class="drawer-panel" aria-label="Details Inspector">
+      <div class="drawer-head">
+        <h3 id="drawerTitle">Details</h3>
+        <button class="icon-pill" id="btnDrawerClose">✕</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </aside>
+  </div>
+
+  <!-- Center Modal (Projects / LeetCode / SysDesign / Pipeline Forms) -->
   <div class="modal-backdrop hidden" id="modalBackdrop">
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="modalTitle">Edit</h3>
-        <button class="icon-btn" id="btnModalClose">✕</button>
+        <button class="icon-pill" id="btnModalClose">✕</button>
       </div>
       <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Command Palette Spotlight (Ctrl+K) -->
+  <div class="modal-backdrop hidden" id="cmdBackdrop">
+    <div class="cmd-card">
+      <div class="cmd-input-wrap">
+        <span>🔍</span>
+        <input type="text" id="cmdInput" placeholder="Jump to any tab, search 72-week topics (RAG, Agentforce, LoRA), or LeetCode..." autocomplete="off" />
+        <button class="btn btn-ghost btn-sm" id="btnCmdClose">Esc</button>
+      </div>
+      <div class="cmd-results" id="cmdResults"></div>
     </div>
   </div>
 

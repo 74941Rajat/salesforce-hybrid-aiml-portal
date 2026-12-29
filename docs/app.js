@@ -1,28 +1,25 @@
-/* Hybrid AI/ML Studio — Top-Nav Bento & Master-Detail Workspace (Salesforce Dev -> ₹42-70 LPA) */
+/* CareerOS — Clean Progressive-Disclosure Career Portal (Salesforce -> ₹42-70 LPA Hybrid AI) */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
 const state = {
   db: null,
   activeView: "hub",
-  snapWeek: null,
-  hubQueueMode: "focus",
+  snapWeek: 1,
+  showCompletedToday: false,
+  rmPhase: 1,
+  rmWeek: 1,
+  rmDay: "ALL",
+  rmCat: "ALL",
+  rmStat: "ALL",
+  rmQ: "",
+  proveTab: "projects",
+  practiceTab: "dsa",
+  careerTab: "brand",
   headlineIdx: 0,
-  roadmap: { phase: "", week: "1", cat: "ALL", status: "ALL", q: "" },
-  dsaTab: "dsa",
   dsaFilter: { pattern: "ALL", diff: "ALL", status: "ALL", q: "" },
   sysFilter: "ALL",
   timerInterval: null,
-};
-
-const VIEW_SUBS = {
-  hub: "72-Week Deep Learning, ML + GenAI Mastery Workspace · Rule of Proof",
-  roadmap: "Phases 1-6 Master-Detail Planner · Switch any week from the Phase Rail",
-  brand: "Creator Studio: LinkedIn Headlines, Experience Bullets, About, Post 1 & Cold Outreach",
-  gates: "Selective 4-Cert Strategy + 6 Mandatory Exit Proof Tests",
-  projects: "4 Flagship Hybrid Showcase Builds — Quantitative Eval Benchmarks",
-  dsa: "150-200 LeetCode (+7d Spaced Repetition) + 18 LLM & Hybrid ML System Designs",
-  pipeline: "₹42-70 LPA Employer Tiers, Negotiation Rules, Interview Pipeline & Export",
 };
 
 function esc(s) {
@@ -47,7 +44,7 @@ function toast(msg) {
   el.className = "toast";
   el.textContent = msg;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 2600);
+  setTimeout(() => el.remove(), 2500);
 }
 
 function persist() {
@@ -71,9 +68,10 @@ async function boot() {
     state.db.active_timer = null;
     persist();
   }
-  const cw = getCurrentWeek();
-  state.snapWeek = cw;
-  state.roadmap.week = String(cw);
+  const firstOpen = state.db.tasks.find((t) => !t.done) || state.db.tasks[0];
+  state.snapWeek = firstOpen ? firstOpen.week : 1;
+  state.rmWeek = state.snapWeek;
+  state.rmPhase = firstOpen ? firstOpen.phase : 1;
   applyTheme(state.db.settings.theme || "light", false);
   refreshAll();
 }
@@ -81,13 +79,8 @@ async function boot() {
 function applyTheme(t, save = false) {
   document.documentElement.setAttribute("data-theme", t);
   const b = document.getElementById("btnTheme");
-  if (b) b.textContent = t === "dark" ? "☀️ Light" : "🌙 Dark";
+  if (b) b.textContent = t === "dark" ? "☀️" : "🌙";
   if (save) { state.db.settings.theme = t; persist(); }
-}
-
-function getCurrentWeek() {
-  const firstOpen = state.db.tasks.find((t) => !t.done);
-  return firstOpen ? firstOpen.week : 1;
 }
 
 function computeStats() {
@@ -117,6 +110,7 @@ function computeStats() {
       if (dt < todayStr) activeCarry = 0;
     }
   }
+  const firstOpen = tasks.find((t) => !t.done);
   const pace = activeDays > 0 ? Math.round((aHrs / (activeDays / 7)) * 100) / 100 : 0;
   const lcSolved = leetcode.filter((r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)").length;
   const overdue = leetcode.filter((r) => (r.solved_alone === "Yes" || r.solved_alone === "No (used hint)") && r.revisited !== "Yes" && r.revisit_date && r.revisit_date <= todayStr).length;
@@ -131,7 +125,9 @@ function computeStats() {
     aHrs: Math.round(aHrs * 100) / 100,
     streak: activeCarry, bestStreak, activeDays, pace,
     lcSolved, overdue, prjDone, certsDone, sdDone,
-    currentWeek: getCurrentWeek(),
+    currentWeek: firstOpen ? firstOpen.week : 1,
+    currentPhase: firstOpen ? firstOpen.phase : 1,
+    nextTask: firstOpen || tasks[0],
     startStr, todayStr,
   };
 }
@@ -140,10 +136,11 @@ function refreshAll() {
   const st = computeStats();
   document.getElementById("sidePct").textContent = `${st.pct}%`;
   document.getElementById("sideBar").style.width = `${Math.min(100, st.pct)}%`;
-  document.getElementById("sideTasks").textContent = `${st.done} / ${st.total.toLocaleString()}`;
-  document.getElementById("pillStreak").textContent = `🔥 ${st.streak}d Streak`;
-  document.getElementById("pillPace").textContent = `⏱ ${st.pace} hrs/wk`;
-  document.getElementById("pillWeek").textContent = `Week ${String(st.currentWeek).padStart(2, "0")}`;
+  document.getElementById("sideTasks").textContent = `${st.done} / ${st.total}`;
+  document.getElementById("pillStreak").textContent = `🔥 ${st.streak}d`;
+  document.getElementById("pillPace").textContent = `${st.pace} hrs/wk`;
+  document.getElementById("pillWeek").textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
+  document.getElementById("navWeekChip").textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
 
   const ov = document.getElementById("badgeOverdue");
   if (st.overdue > 0) { ov.textContent = st.overdue; ov.classList.remove("hidden"); }
@@ -176,9 +173,8 @@ function renderTimerBanner() {
 
 function switchView(v) {
   state.activeView = v;
-  document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  document.querySelectorAll(".nav-pill").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${v}`));
-  document.getElementById("pageSub").textContent = VIEW_SUBS[v] || "";
   renderActiveView();
 }
 
@@ -187,67 +183,39 @@ function renderActiveView() {
   const v = state.activeView;
   if (v === "hub") renderHub();
   else if (v === "roadmap") renderRoadmap();
-  else if (v === "brand") renderBrand();
-  else if (v === "gates") renderGates();
-  else if (v === "projects") renderProjects();
-  else if (v === "dsa") renderDSA();
-  else if (v === "pipeline") renderPipeline();
+  else if (v === "prove") renderProve();
+  else if (v === "practice") renderPractice();
+  else if (v === "career") renderCareer();
 }
 
-function taskRowHTML(t, startStr, todayStr) {
+function cleanRowHTML(t, startStr, todayStr) {
   const dt = addDays(startStr, t.day_offset);
-  const isToday = dt === todayStr;
   const isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
-  const cls = ["task-row"];
+  const cls = ["clean-row"];
   if (t.done) cls.push("is-done");
   else if (isRunning) cls.push("is-running");
-  else if (isToday) cls.push("is-today");
 
-  const actTxt = t.actual_hrs != null ? `${Number(t.actual_hrs).toFixed(2)}h` : "—";
-  const timeTxt = t.start_time ? `(${t.start_time}${t.end_time ? "–" + t.end_time : " live"})` : "";
+  const hrsMeta = t.actual_hrs != null ? `${Number(t.actual_hrs).toFixed(2)}h logged` : `${Number(t.planned_hrs).toFixed(2)}h plan`;
 
   return `
     <div class="${cls.join(" ")}">
-      <div class="task-check-wrap">
-        <button class="check-circle" title="${t.done ? "Mark pending" : "Mark done"}" onclick="toggleTask(${t.id})">${t.done ? "✓" : ""}</button>
-        <div class="task-main">
-          <div class="task-badges">
-            <span class="badge badge-indigo">${esc(t.category)}</span>
-            <span class="badge mono">${esc(t.day_name)} · ${dt}</span>
-            ${isToday && !t.done ? '<span class="badge badge-accent">TODAY</span>' : ""}
-            ${isRunning ? '<span class="badge badge-amber">⏱ RUNNING</span>' : ""}
-          </div>
-          <div class="task-topic">${esc(t.topic)}</div>
-          <div class="task-desc">${esc(t.description)}</div>
-          <div class="task-meta">
-            <span>✅ ${esc(t.done_when)}</span>
-            <span class="mono">⏱ Plan ${Number(t.planned_hrs).toFixed(2)}h · Act ${actTxt} ${esc(timeTxt)}</span>
-            ${t.notes ? `<span>📝 <em>${esc(t.notes)}</em></span>` : ""}
+      <div class="row-left" onclick="openTaskDrawer(${t.id})">
+        <button class="circle-check" title="${t.done ? "Mark pending" : "Mark done"}" onclick="event.stopPropagation();toggleTask(${t.id})">${t.done ? "✓" : ""}</button>
+        <div class="row-text">
+          <div class="row-title">${esc(t.topic)}</div>
+          <div class="row-meta">
+            <span class="badge">${esc(t.category)}</span>
+            <span class="mono">${esc(t.day_name)} · ${dt}</span>
+            <span class="mono">${hrsMeta}</span>
+            ${t.notes ? `<span>📝 Note</span>` : ""}
           </div>
         </div>
       </div>
-      <div class="task-btns">
+      <div class="row-actions">
         ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="startTaskTimer(${t.id})">▶ Start</button>` : ""}
-        <button class="btn ${t.done ? "btn-outline" : "btn-success"} btn-sm" onclick="toggleTask(${t.id})">${t.done ? "↩ Undo" : "✓ Done"}</button>
-        <button class="btn btn-outline btn-sm" onclick="openTaskModal(${t.id})">✎ Log</button>
+        <button class="btn btn-outline btn-sm" onclick="openTaskDrawer(${t.id})">Details</button>
       </div>
     </div>
-  `;
-}
-
-function renderDonutSVG(pct, label) {
-  const r = 42;
-  const c = 2 * Math.PI * r;
-  const dashOffset = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
-  return `
-    <svg width="108" height="108" viewBox="0 0 108 108" style="flex-shrink:0;">
-      <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="10" />
-      <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--primary)" stroke-width="10"
-        stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
-        transform="rotate(-90 54 54)" />
-      <text x="54" y="53" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="18" font-weight="800" fill="var(--text)">${pct}%</text>
-      <text x="54" y="69" text-anchor="middle" font-size="10" font-weight="600" fill="var(--muted)">${esc(label)}</text>
-    </svg>
   `;
 }
 
@@ -262,8 +230,8 @@ function renderWeekBarSVG(wkNum) {
     });
   }
   const maxV = Math.max(4, ...days.map((x) => Math.max(x.p, x.a)));
-  const w = 500, h = 196, pL = 34, pB = 28, pT = 12, pR = 10;
-  const cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 16;
+  const w = 440, h = 168, pL = 32, pB = 26, pT = 10, pR = 8;
+  const cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 14;
   let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">`;
   for (let i = 0; i <= 4; i++) {
     const val = (maxV / 4) * i;
@@ -274,484 +242,334 @@ function renderWeekBarSVG(wkNum) {
   days.forEach((d, i) => {
     const cx = pL + i * slot + slot / 2;
     const hp = (d.p / maxV) * cH, ha = (d.a / maxV) * cH;
-    svg += `<rect x="${cx - bw - 2}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="4" fill="#4338ca"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
-    svg += `<rect x="${cx + 2}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="#059669"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
-    svg += `<text x="${cx}" y="${h - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${d.label}</text>`;
+    svg += `<rect x="${cx - bw - 1.5}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="4" fill="#cbd5e1"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
+    svg += `<rect x="${cx + 1.5}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="#2563eb"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
+    svg += `<text x="${cx}" y="${h - 7}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${d.label}</text>`;
   });
   svg += `</svg>`;
   return svg;
 }
 
-// --- VIEW 1: TODAY & HUB (EDITORIAL BENTO + 6-PHASE STEPPER) ---
+// =========================================================================
+// VIEW 1: TODAY (CALM SPOTLIGHT + PROGRESSIVE DISCLOSURE QUEUE)
+// =========================================================================
 function renderHub() {
   const st = computeStats();
-  const { settings, phases, tasks, weeks, pipeline, marketing_weekly } = state.db;
+  const { settings, phases, tasks, weeks, brand_kit, marketing_weekly } = state.db;
   const sw = state.snapWeek || st.currentWeek;
   const wm = weeks.find((w) => w.week === sw);
+  const currPhaseInfo = phases[String(st.currentPhase)];
 
-  const todayQueue = tasks.filter((t) => addDays(st.startStr, t.day_offset) === st.todayStr);
-  const weekOpenQueue = tasks.filter((t) => t.week === st.currentWeek && !t.done).slice(0, 6);
-  const queue = state.hubQueueMode === "week"
-    ? tasks.filter((t) => t.week === st.currentWeek)
-    : (() => {
-        const res = [];
-        const seen = new Set();
-        todayQueue.forEach((t) => { seen.add(t.id); res.push(t); });
-        weekOpenQueue.forEach((t) => { if (!seen.has(t.id) && res.length < 6) { seen.add(t.id); res.push(t); } });
-        return res;
-      })();
-
-  const bestOffer = pipeline.reduce((mx, p) => Math.max(mx, Number(p.offer_lpa || 0)), 0);
+  const weekTasks = tasks.filter((t) => t.week === st.currentWeek);
+  const openTasks = weekTasks.filter((t) => !t.done);
+  const doneTasks = weekTasks.filter((t) => t.done);
+  const spot = openTasks[0] || st.nextTask;
+  const remainingOpen = openTasks.filter((t) => !spot || t.id !== spot.id);
+  const chkDone = brand_kit.profile_checklist.filter((x) => x.done).length;
 
   document.getElementById("view-hub").innerHTML = `
-    <div class="bento-hero">
-      <div class="card hero-ink-card">
-        <div>
-          <span class="hero-kicker">Positioning Anchor · Hybrid Profile</span>
-          <h2 class="hero-quote">"ML + GenAI Engineer | PyTorch, RAG, LLM Evals | Salesforce Developer (3 yrs)"</h2>
-          <p class="hero-sub">Rule of Proof: <strong>Learn -> Build -> Explain publicly.</strong> Never move to the next phase until its Exit Proof Test passes.</p>
+    <div class="page-head">
+      <div>
+        <h1 class="page-h1">Week ${String(st.currentWeek).padStart(2,"0")}: ${esc(weeks.find(w=>w.week===st.currentWeek)?.theme || "")}</h1>
+        <p class="page-lead">${esc(currPhaseInfo.name)} · Target: ${esc(weeks.find(w=>w.week===st.currentWeek)?.deliverable || "")}</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="switchView('roadmap')">Browse 72 Weeks →</button>
+        <button class="btn btn-outline btn-sm" onclick="state.proveTab='gates';switchView('prove')">Phase ${st.currentPhase} Exit Test →</button>
+      </div>
+    </div>
+
+    <div class="split-today">
+      <div>
+        ${spot ? `
+          <div class="spotlight-card">
+            <div class="spot-top">
+              <span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span>
+              <span class="badge" style="background:rgba(255,255,255,0.16);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span>
+            </div>
+            <h2 class="spot-title">${esc(spot.topic)}</h2>
+            <p class="spot-desc">${esc(spot.description)}</p>
+            <div class="spot-verify"><strong>Done when:</strong> ${esc(spot.done_when)}</div>
+            <div class="spot-actions">
+              <button class="btn btn-white" onclick="startTaskTimer(${spot.id})">▶ Start Focus Timer</button>
+              <button class="btn btn-emerald" onclick="toggleTask(${spot.id})">✓ Mark Done</button>
+              <button class="btn btn-glass" onclick="openTaskDrawer(${spot.id})">Inspect / Log Notes</button>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="section-bar">
+          <h3 class="section-title">Remaining in Week ${String(st.currentWeek).padStart(2,"0")} (${remainingOpen.length})</h3>
+          <span class="small muted">Click any row to inspect &amp; log hours</span>
         </div>
-        <div class="hero-actions">
-          <button class="btn btn-hero btn-sm" onclick="state.roadmap.week='${st.currentWeek}';switchView('roadmap')">Open Week ${String(st.currentWeek).padStart(2,"0")} Plan →</button>
-          <button class="btn btn-hero-ghost btn-sm" onclick="switchView('brand')">Copy LinkedIn Kit</button>
+        <div class="clean-list" style="margin-bottom:18px;">
+          ${remainingOpen.length > 0
+            ? remainingOpen.map((t) => cleanRowHTML(t, st.startStr, st.todayStr)).join("")
+            : `<div class="surface-card small muted">All remaining tasks for this week are complete! Advance via Phase Exit Test.</div>`
+          }
         </div>
+
+        ${doneTasks.length > 0 ? `
+          <div class="section-bar">
+            <button class="btn btn-ghost btn-sm" onclick="state.showCompletedToday=!state.showCompletedToday;renderHub()">
+              ${state.showCompletedToday ? "▾ Hide" : "▸ Show"} Completed this Week (${doneTasks.length})
+            </button>
+          </div>
+          ${state.showCompletedToday ? `<div class="clean-list">${doneTasks.map((t) => cleanRowHTML(t, st.startStr, st.todayStr)).join("")}</div>` : ""}
+        ` : ""}
       </div>
 
-      <div class="card">
-        <div class="card-head" style="margin-bottom:10px;">
-          <h3 class="card-title">72-Week Telemetry</h3>
-          <span class="badge badge-indigo mono">Best Streak: ${st.bestStreak}d</span>
-        </div>
-        <div class="donut-row">
-          ${renderDonutSVG(st.pct, "OVERALL")}
-          <div class="donut-metrics">
-            <div class="metric-line"><span class="muted">Tasks Done</span><strong class="mono">${st.done} / ${st.total.toLocaleString()}</strong></div>
-            <div class="metric-line"><span class="muted">Hours Logged</span><strong class="mono">${st.aHrs.toFixed(1)}h / ${st.pHrs}h</strong></div>
-            <div class="metric-line"><span class="muted">Weekly Pace</span><strong class="mono">${st.pace}h / ${settings.weekly_hrs_target}h wk</strong></div>
-            <div class="metric-line"><span class="muted">Study Days</span><strong class="mono">${st.activeDays} active days</strong></div>
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="surface-card">
+          <div class="section-bar" style="margin-bottom:12px;">
+            <h3 class="section-title">Overall Progress</h3>
+            <span class="mono badge badge-blue">${st.pct}%</span>
           </div>
+          <div class="stat-strip">
+            <div class="mini-stat"><div class="mini-label">Tasks</div><div class="mini-val mono">${st.done}<span class="muted small">/${st.total}</span></div></div>
+            <div class="mini-stat"><div class="mini-label">Hours</div><div class="mini-val mono">${st.aHrs.toFixed(1)}h</div></div>
+            <div class="mini-stat"><div class="mini-label">Pace</div><div class="mini-val mono">${st.pace}h</div></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div class="small"><strong>Week ${String(sw).padStart(2,"0")}:</strong> ${esc(wm ? wm.theme : "")}</div>
+            <div style="display:flex;gap:4px;">
+              <button class="icon-pill" style="width:28px;height:28px;" onclick="state.snapWeek=Math.max(1,state.snapWeek-1);renderHub()">‹</button>
+              <button class="icon-pill" style="width:28px;height:28px;" onclick="state.snapWeek=Math.min(72,state.snapWeek+1);renderHub()">›</button>
+            </div>
+          </div>
+          ${renderWeekBarSVG(sw)}
+          <div class="small muted" style="margin-top:6px;">Grey = Planned · Blue = Logged (Target ${settings.weekly_hrs_target}h/wk)</div>
         </div>
-      </div>
 
-      <div class="card">
-        <div class="card-head" style="margin-bottom:6px;">
-          <h3 class="card-title">Package Ladder</h3>
-          <span class="badge badge-accent mono">Best: ₹${bestOffer}L</span>
-        </div>
-        <div class="ladder-list">
-          <div class="ladder-step is-peak">
-            <div><strong style="font-size:12.5px;">Hybrid ML + GenAI Peak</strong><div class="small" style="opacity:0.85;">Target at 3–6 YOE</div></div>
-            <strong class="mono">₹${settings.target_lpa}–${settings.stretch_lpa}L</strong>
+        <div class="surface-card">
+          <h3 class="section-title" style="margin-bottom:8px;">Weekly Priorities</h3>
+          <div class="pulse-item">
+            <span>LinkedIn Profile Setup</span>
+            <button class="btn btn-outline btn-sm" onclick="state.careerTab='brand';switchView('career')">${chkDone}/8 · Open Kit →</button>
           </div>
-          <div class="ladder-step is-step1">
-            <div><strong style="font-size:12.5px;">Step-1 Interim Role</strong><div class="small" style="opacity:0.85;">GCC / Funded AI Startup</div></div>
-            <strong class="mono">₹${settings.floor_lpa}–30L</strong>
+          <div class="pulse-item">
+            <span>Flagship Hybrid Projects</span>
+            <button class="btn btn-outline btn-sm" onclick="state.proveTab='projects';switchView('prove')">${st.prjDone}/4 Shipped →</button>
           </div>
-          <div class="ladder-step">
-            <span class="small muted">Pipeline Target List</span>
-            <strong class="mono small">${pipeline.length} / 50 co.</strong>
+          <div class="pulse-item">
+            <span>DSA &amp; 18 SysDesigns</span>
+            <button class="btn btn-outline btn-sm" onclick="switchView('practice')">${st.lcSolved} LC · ${st.sdDone}/18 SD →</button>
+          </div>
+          <div class="pulse-item">
+            <span>Public Posts Published</span>
+            <span class="mono"><strong>${marketing_weekly.posts || 0}</strong> posts · <strong>${marketing_weekly.articles || 0}</strong> articles</span>
+          </div>
+          <div class="pulse-item">
+            <span>Career Target Band</span>
+            <span class="mono"><strong>₹${settings.floor_lpa}–30L</strong> → <strong>₹${settings.target_lpa}–${settings.stretch_lpa}L</strong></span>
           </div>
         </div>
       </div>
     </div>
+  `;
+}
 
-    <div class="phase-stepper">
+// =========================================================================
+// VIEW 2: 3-LEVEL CLEAN ROADMAP (PHASE -> PHASE WEEKS -> DAY TABS)
+// =========================================================================
+function renderRoadmap() {
+  const activeId = document.activeElement?.id;
+  const selStart = activeId === "rmQ" ? document.activeElement.selectionStart : null;
+
+  const st = computeStats();
+  const { tasks, weeks, phases } = state.db;
+  const cats = Array.from(new Set(tasks.map((t) => t.category))).sort();
+  const isSearching = state.rmQ.trim().length > 0 || state.rmCat !== "ALL" || state.rmStat !== "ALL";
+
+  const phaseWeeks = weeks.filter((w) => w.phase === Number(state.rmPhase));
+  if (!phaseWeeks.some((w) => w.week === Number(state.rmWeek))) {
+    state.rmWeek = phaseWeeks[0]?.week || 1;
+  }
+
+  const filtered = tasks.filter((t) => {
+    if (isSearching) {
+      if (state.rmCat !== "ALL" && t.category !== state.rmCat) return false;
+      if (state.rmStat === "Done" && !t.done) return false;
+      if (state.rmStat === "Pending" && t.done) return false;
+      if (state.rmStat === "Today" && addDays(st.startStr, t.day_offset) !== st.todayStr) return false;
+      if (state.rmQ) {
+        const hay = `${t.topic} ${t.description} ${t.done_when}`.toLowerCase();
+        if (!hay.includes(state.rmQ.toLowerCase())) return false;
+      }
+      return true;
+    } else {
+      if (t.week !== Number(state.rmWeek)) return false;
+      if (state.rmDay !== "ALL" && t.day_in_week !== Number(state.rmDay)) return false;
+      return true;
+    }
+  }).slice(0, 200);
+
+  const wm = weeks.find((w) => w.week === Number(state.rmWeek));
+
+  document.getElementById("view-roadmap").innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1 class="page-h1">72-Week Mastery Roadmap</h1>
+        <p class="page-lead">Step 1: Pick a Phase → Step 2: Pick a Week → Step 3: Check off daily blocks.</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="badge badge-blue mono">${st.done} / ${st.total} done (${st.pct}%)</span>
+      </div>
+    </div>
+
+    <div class="phase-ribbon">
       ${[1,2,3,4,5,6].map((p) => {
         const pt = tasks.filter((x) => x.phase === p);
         const pd = pt.filter((x) => x.done).length;
         const pct = pt.length ? Math.round((pd / pt.length) * 100) : 0;
         const info = phases[String(p)];
-        const isCurr = tasks.find((t) => !t.done)?.phase === p;
-        const shortName = info.name.replace(/^Phase \d+:\s*/, "");
+        const activeP = !isSearching && Number(state.rmPhase) === p;
         return `
-          <button class="phase-tile ${isCurr ? "is-current" : ""}" onclick="state.roadmap.phase='${p}';state.roadmap.week='';switchView('roadmap')">
-            <div class="phase-tile-top"><span>PHASE 0${p}</span><span class="mono">${pd}/${pt.length}</span></div>
-            <div class="phase-tile-name">${esc(shortName)}</div>
-            <div class="progress-track"><div class="progress-fill ${pct===100?"is-green":""}" style="width:${pct}%"></div></div>
-            <div class="small muted mono" style="margin-top:5px;">${esc(info.weeks)} · ${pct}%</div>
+          <button class="phase-btn ${activeP ? "active" : ""}" onclick="state.rmPhase=${p};state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';state.rmDay='ALL';state.rmWeek=state.db.weeks.find(w=>w.phase===${p}).week;renderRoadmap()">
+            <div class="phase-kicker">PHASE ${p} · ${esc(info.weeks)}</div>
+            <div class="phase-name">${esc(info.name.replace(/^Phase \d+:\s*/, ""))}</div>
+            <div class="progress-track"><div class="progress-fill ${pct===100?"is-done":""}" style="width:${pct}%"></div></div>
           </button>
         `;
       }).join("")}
     </div>
 
-    <div class="bento-workbench">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">Study Workbench · Week ${String(st.currentWeek).padStart(2, "0")}</h3>
-            <div class="muted small">Check circles mark complete, or launch Live Timer while studying</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-sm ${state.hubQueueMode==="focus"?"btn-primary":"btn-outline"}" onclick="state.hubQueueMode='focus';renderHub()">Today + Next Up</button>
-            <button class="btn btn-sm ${state.hubQueueMode==="week"?"btn-primary":"btn-outline"}" onclick="state.hubQueueMode='week';renderHub()">All Week ${String(st.currentWeek).padStart(2,"0")}</button>
-          </div>
-        </div>
-        <div class="queue-list">${queue.map((t) => taskRowHTML(t, st.startStr, st.todayStr)).join("")}</div>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">Week ${String(sw).padStart(2, "0")}: ${esc(wm ? wm.theme : "")}</h3>
-              <div class="muted small">Planned (<span style="color:#4338ca;font-weight:700;">Indigo</span>) vs Actual (<span style="color:#059669;font-weight:700;">Emerald</span>) hrs</div>
-            </div>
-            <div style="display:flex;gap:5px;">
-              <button class="icon-btn" onclick="state.snapWeek=Math.max(1,state.snapWeek-1);renderHub()">‹</button>
-              <button class="icon-btn" onclick="state.snapWeek=Math.min(72,state.snapWeek+1);renderHub()">›</button>
-            </div>
-          </div>
-          ${renderWeekBarSVG(sw)}
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3 class="card-title">Skills &amp; Visibility Pulse</h3>
-            <button class="btn btn-outline btn-sm" onclick="switchView('gates')">Proof Tests →</button>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div class="metric-line"><span>🚀 Hybrid Projects Shipped</span><strong class="mono">${st.prjDone} / 4</strong></div>
-            <div class="metric-line"><span>⚡ LeetCode Solved (150–200 goal)</span><strong class="mono">${st.lcSolved} solved</strong></div>
-            <div class="metric-line"><span>📐 LLM + ML SysDesigns</span><strong class="mono">${st.sdDone} / 18</strong></div>
-            <div class="metric-line"><span>🎓 Selective Certifications</span><strong class="mono">${st.certsDone} certified</strong></div>
-            <div class="metric-line"><span>📣 Public Posts / Articles</span><strong class="mono">${marketing_weekly.posts || 0} posts · ${marketing_weekly.articles || 0} art</strong></div>
-            <div class="metric-line">
-              <span>⏰ +7d DSA Revision Status</span>
-              <strong>${st.overdue > 0 ? `<button class="btn btn-danger btn-sm" onclick="state.dsaTab='dsa';state.dsaFilter.status='Overdue';switchView('dsa')">${st.overdue} Due Now →</button>` : '<span style="color:var(--green);font-weight:700;">All Caught Up ✓</span>'}</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-// --- VIEW 2: 72-WEEK ROADMAP (MASTER-DETAIL RAIL + SCHEDULE) ---
-function renderRoadmap() {
-  const activeId = document.activeElement?.id;
-  const selStart = activeId === "rmQ" ? document.activeElement.selectionStart : null;
-
-  const f = state.roadmap;
-  const st = computeStats();
-  const { tasks, weeks, phases } = state.db;
-
-  const filtered = tasks.filter((t) => {
-    if (f.phase && t.phase !== Number(f.phase)) return false;
-    if (f.week && t.week !== Number(f.week)) return false;
-    if (f.cat !== "ALL" && t.category !== f.cat) return false;
-    if (f.status === "Done" && !t.done) return false;
-    if (f.status === "Pending" && t.done) return false;
-    if (f.status === "Today" && addDays(st.startStr, t.day_offset) !== st.todayStr) return false;
-    if (f.q) {
-      const hay = `${t.topic} ${t.description} ${t.done_when}`.toLowerCase();
-      if (!hay.includes(f.q.toLowerCase())) return false;
-    }
-    return true;
-  }).slice(0, 250);
-
-  const cats = Array.from(new Set(tasks.map((t) => t.category))).sort();
-  const wm = f.week ? weeks.find((w) => w.week === Number(f.week)) : null;
-
-  const byDay = new Map();
-  filtered.forEach((t) => {
-    if (!byDay.has(t.abs_day)) byDay.set(t.abs_day, []);
-    byDay.get(t.abs_day).push(t);
-  });
-
-  const railWeeks = f.phase ? weeks.filter((w) => w.phase === Number(f.phase)) : weeks;
-
-  document.getElementById("view-roadmap").innerHTML = `
-    <div class="filter-bar">
-      <input type="text" class="grow" id="rmQ" placeholder="Search RAG, Karpathy, Agentforce, SHAP, MCP..." value="${esc(f.q)}" />
+    <div class="toolbar">
+      <input type="text" class="grow" id="rmQ" placeholder="Search across all 72 weeks (e.g. Agentforce, RAG, Karpathy, SHAP)..." value="${esc(state.rmQ)}" />
       <select id="rmCat">
         <option value="ALL">All Categories</option>
-        ${cats.map((c) => `<option value="${esc(c)}" ${f.cat===c?"selected":""}>${esc(c)}</option>`).join("")}
+        ${cats.map((c) => `<option value="${esc(c)}" ${state.rmCat===c?"selected":""}>${esc(c)}</option>`).join("")}
       </select>
       <select id="rmStat">
-        <option value="ALL" ${f.status==="ALL"?"selected":""}>All Status</option>
-        <option value="Today" ${f.status==="Today"?"selected":""}>Today</option>
-        <option value="Pending" ${f.status==="Pending"?"selected":""}>Pending</option>
-        <option value="Done" ${f.status==="Done"?"selected":""}>Done</option>
+        <option value="ALL" ${state.rmStat==="ALL"?"selected":""}>All Status</option>
+        <option value="Today" ${state.rmStat==="Today"?"selected":""}>Today</option>
+        <option value="Pending" ${state.rmStat==="Pending"?"selected":""}>Pending</option>
+        <option value="Done" ${state.rmStat==="Done"?"selected":""}>Done</option>
       </select>
       <button class="btn btn-outline btn-sm" id="rmReset">Reset</button>
     </div>
 
-    <div class="split-layout">
-      <aside class="week-rail">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:13px;">Phase &amp; 72-Week Rail</strong>
-          <button class="btn btn-ghost btn-sm" id="rmAllWeeks">${!f.week ? "All Shown" : "Show All"}</button>
-        </div>
-        <div class="phase-pills">
-          <button class="phase-chip ${!f.phase?"active":""}" data-rmphase="">All</button>
-          ${[1,2,3,4,5,6].map((p) => `<button class="phase-chip ${f.phase==p?"active":""}" data-rmphase="${p}">P${p}</button>`).join("")}
-        </div>
-        <div class="week-rail-list">
-          ${railWeeks.map((w) => {
-            const wt = tasks.filter((x) => x.week === w.week);
-            const wd = wt.filter((x) => x.done).length;
-            const wp = wt.length ? Math.round((wd / wt.length) * 100) : 0;
-            const activeW = String(f.week) === String(w.week);
-            return `
-              <button class="week-chip-btn ${activeW?"active":""}" data-rmweek="${w.week}">
-                <div class="week-chip-top">
-                  <span>${esc(w.week_label)} · P${w.phase}</span>
-                  <span class="mono small muted">${wd}/${wt.length}</span>
-                </div>
-                <div class="week-chip-theme">${esc(w.theme)}</div>
-                <div class="progress-track" style="height:4px;"><div class="progress-fill ${wp===100?"is-green":""}" style="width:${wp}%"></div></div>
-              </button>
-            `;
-          }).join("")}
-        </div>
-      </aside>
+    ${!isSearching ? `
+      <div class="week-pills-wrap">
+        ${phaseWeeks.map((w) => {
+          const wt = tasks.filter((x) => x.week === w.week);
+          const wd = wt.filter((x) => x.done).length;
+          const allDone = wt.length > 0 && wd === wt.length;
+          return `<button class="week-pill ${Number(state.rmWeek)===w.week?"active":""} ${allDone?"is-complete":""}" onclick="state.rmWeek=${w.week};state.rmDay='ALL';renderRoadmap()">W${String(w.week).padStart(2,"0")} (${wd}/${wt.length})</button>`;
+        }).join("")}
+      </div>
 
-      <div>
-        ${wm ? `
-          <div class="card" style="margin-bottom:14px;background:var(--primary-soft);border-color:transparent;">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-              <div>
-                <div class="small" style="font-weight:700;color:var(--primary-text);">${esc(wm.phase_name)}</div>
-                <h2 style="margin:2px 0 4px;font-size:18px;color:var(--primary-text);">${esc(wm.week_label)}: ${esc(wm.theme)}</h2>
-                <div class="small muted">🎯 <strong>Deliverable:</strong> ${esc(wm.deliverable)} · ⚡ <strong>DSA Target:</strong> ${wm.dsa_target} · 📣 <strong>Posts:</strong> ${wm.posts_target}</div>
-              </div>
-              <div style="text-align:right;display:flex;align-items:center;gap:10px;">
-                <button class="icon-btn" id="rmPrev">‹</button>
-                <div>
-                  <strong class="mono">${filtered.filter((x)=>x.done).length} / ${filtered.length} done</strong>
-                  <div class="small muted mono">${filtered.reduce((a,b)=>a+(b.actual_hrs||0),0).toFixed(2)} / ${filtered.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)} hrs</div>
-                </div>
-                <button class="icon-btn" id="rmNext">›</button>
-              </div>
+      ${wm ? `
+        <div class="surface-card" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+            <div>
+              <div class="badge badge-blue" style="margin-bottom:6px;">${esc(wm.phase_name)}</div>
+              <h2 style="margin:0 0 4px;font-size:19px;">${esc(wm.week_label)}: ${esc(wm.theme)}</h2>
+              <div class="small muted">🎯 <strong>Deliverable:</strong> ${esc(wm.deliverable)} · ⚡ <strong>DSA Target:</strong> ${wm.dsa_target} · 📣 <strong>Posts:</strong> ${wm.posts_target}</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="icon-pill" onclick="state.rmWeek=Math.max(1,${wm.week}-1);state.rmPhase=state.db.weeks.find(w=>w.week===state.rmWeek).phase;state.rmDay='ALL';renderRoadmap()">‹</button>
+              <button class="icon-pill" onclick="state.rmWeek=Math.min(72,${wm.week}+1);state.rmPhase=state.db.weeks.find(w=>w.week===state.rmWeek).phase;state.rmDay='ALL';renderRoadmap()">›</button>
             </div>
           </div>
-        ` : `
-          <div class="alert-banner alert-indigo" style="margin-bottom:14px;">
-            <span>${f.phase ? `<strong>${esc(phases[String(f.phase)].name)}</strong> · ` : ""}Showing <strong>${filtered.length} tasks</strong>${f.q ? ` matching "${esc(f.q)}"` : ""}</span>
-            <button class="btn btn-primary btn-sm" onclick="state.roadmap.week='${st.currentWeek}';state.roadmap.phase='';state.roadmap.q='';renderRoadmap()">Jump to Week ${String(st.currentWeek).padStart(2,"0")}</button>
-          </div>
-        `}
+        </div>
+      ` : ""}
 
-        ${Array.from(byDay.entries()).map(([absD, dTasks]) => {
-          const s = dTasks[0];
-          const dt = addDays(st.startStr, s.day_offset);
+      <div class="day-tabs-wrap">
+        <button class="day-tab ${state.rmDay==="ALL"?"active":""}" onclick="state.rmDay='ALL';renderRoadmap()">All 7 Days</button>
+        ${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((lbl, idx) => `<button class="day-tab ${Number(state.rmDay)===idx+1?"active":""}" onclick="state.rmDay='${idx+1}';renderRoadmap()">Day ${idx+1} · ${lbl}</button>`).join("")}
+      </div>
+    ` : `
+      <div class="alert-pill alert-blue">
+        <span>Found <strong>${filtered.length} matching tasks</strong> across the 72-week roadmap.</span>
+        <button class="btn btn-primary btn-sm" onclick="state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';renderRoadmap()">Back to Week View</button>
+      </div>
+    `}
+
+    <div class="clean-list">
+      ${filtered.length > 0
+        ? filtered.map((t) => cleanRowHTML(t, st.startStr, st.todayStr)).join("")
+        : `<div class="surface-card small muted">No tasks match your filter. Click <strong>Reset</strong> to restore.</div>`
+      }
+    </div>
+  `;
+
+  document.getElementById("rmCat").onchange = (e) => { state.rmCat = e.target.value; renderRoadmap(); };
+  document.getElementById("rmStat").onchange = (e) => { state.rmStat = e.target.value; renderRoadmap(); };
+  const qEl = document.getElementById("rmQ");
+  qEl.oninput = (e) => { state.rmQ = e.target.value; clearTimeout(window._rQ); window._rQ = setTimeout(renderRoadmap, 200); };
+  if (activeId === "rmQ" && selStart != null) { qEl.focus(); qEl.setSelectionRange(selStart, selStart); }
+  document.getElementById("rmReset").onclick = () => {
+    state.rmQ = ""; state.rmCat = "ALL"; state.rmStat = "ALL";
+    state.rmDay = "ALL"; state.rmWeek = st.currentWeek; state.rmPhase = st.currentPhase;
+    renderRoadmap();
+  };
+}
+
+// =========================================================================
+// VIEW 3: BUILD & PROVE (PROJECTS | CERTIFICATIONS | 6 EXIT PROOF GATES)
+// =========================================================================
+function renderProve() {
+  const { projects, certifications, phases, proof_passed } = state.db;
+
+  document.getElementById("view-prove").innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1 class="page-h1">Build &amp; Prove</h1>
+        <p class="page-lead">Your portfolio, selective credentials, and the 6 Exit Proof Tests that prove real mastery.</p>
+      </div>
+    </div>
+
+    <div class="seg-bar">
+      <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Projects</button>
+      <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 4 Certifications</button>
+      <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">✅ 6 Phase Exit Tests</button>
+    </div>
+
+    ${state.proveTab === "projects" ? `
+      <div class="grid-2">
+        ${projects.map((p, idx) => {
+          const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-blue";
           return `
-            <div class="day-section">
-              <div class="day-section-head">
-                <div><strong>Day ${String(absD).padStart(3,"0")} · ${esc(s.day_name)}</strong> <span class="muted small mono">${dt} · Week ${String(s.week).padStart(2,"0")}</span></div>
-                <div class="small mono"><strong>${dTasks.filter(x=>x.done).length}/${dTasks.length} done</strong> · ${dTasks.reduce((a,b)=>a+b.planned_hrs,0).toFixed(2)}h planned</div>
+            <div class="surface-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                  <span class="badge badge-blue mono">0${idx+1} · ${esc(p.phase)}</span>
+                  <span class="badge ${bCls}">${esc(p.status)}</span>
+                </div>
+                <h3 style="margin:0 0 6px;font-size:17px;">${esc(p.name)}</h3>
+                <div class="small muted" style="margin-bottom:8px;"><strong>Stack:</strong> ${esc(p.stack)}</div>
+                <div class="small" style="margin-bottom:10px;">${esc(p.proof_focus)}</div>
+                <div class="copy-box" style="margin-bottom:0;">
+                  <div class="small"><strong>🎯 Target Eval:</strong> ${esc(p.target_metric)}</div>
+                  ${p.actual_metric ? `<div class="small" style="margin-top:4px;color:var(--emerald-text);"><strong>📈 Measured Actual:</strong> ${esc(p.actual_metric)}</div>` : ""}
+                </div>
               </div>
-              <div class="day-section-body queue-list">${dTasks.map((t) => taskRowHTML(t, st.startStr, st.todayStr)).join("")}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div class="small">
+                  ${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : '<span class="muted">Repo pending</span>'}
+                  ${p.demo_url ? ` · <a href="${esc(p.demo_url)}" target="_blank">Demo ↗</a>` : ""}
+                  ${p.article_url ? ` · <a href="${esc(p.article_url)}" target="_blank">Article ↗</a>` : ""}
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="openProjectModal('${esc(p.id)}')">Update Metrics</button>
+              </div>
             </div>
           `;
         }).join("")}
       </div>
-    </div>
-  `;
-
-  document.getElementById("rmCat").onchange = (e) => { state.roadmap.cat = e.target.value; renderRoadmap(); };
-  document.getElementById("rmStat").onchange = (e) => { state.roadmap.status = e.target.value; renderRoadmap(); };
-  const qEl = document.getElementById("rmQ");
-  qEl.oninput = (e) => {
-    state.roadmap.q = e.target.value;
-    if (e.target.value.trim().length > 1) state.roadmap.week = "";
-    clearTimeout(window._rQ); window._rQ = setTimeout(renderRoadmap, 200);
-  };
-  if (activeId === "rmQ" && selStart != null) {
-    qEl.focus();
-    qEl.setSelectionRange(selStart, selStart);
-  }
-  document.getElementById("rmAllWeeks").onclick = () => { state.roadmap.week = ""; renderRoadmap(); };
-  document.getElementById("rmReset").onclick = () => { state.roadmap = { phase: "", week: String(st.currentWeek), cat: "ALL", status: "ALL", q: "" }; renderRoadmap(); };
-  document.querySelectorAll("[data-rmphase]").forEach((b) => {
-    b.onclick = () => { state.roadmap.phase = b.dataset.rmphase; state.roadmap.week = ""; renderRoadmap(); };
-  });
-  document.querySelectorAll("[data-rmweek]").forEach((b) => {
-    b.onclick = () => { state.roadmap.week = b.dataset.rmweek; state.roadmap.q = ""; renderRoadmap(); };
-  });
-  const prev = document.getElementById("rmPrev"), next = document.getElementById("rmNext");
-  if (prev) prev.onclick = () => { state.roadmap.week = String(Math.max(1, Number(state.roadmap.week || st.currentWeek) - 1)); renderRoadmap(); };
-  if (next) next.onclick = () => { state.roadmap.week = String(Math.min(72, Number(state.roadmap.week || st.currentWeek) + 1)); renderRoadmap(); };
-}
-
-// --- VIEW 3: BRAND STUDIO (SIDE RAIL CHECKLIST + INTERACTIVE COPY DECK) ---
-function renderBrand() {
-  const { brand_kit, marketing_weekly } = state.db;
-  const doneChk = brand_kit.profile_checklist.filter((x) => x.done).length;
-  const chkPct = Math.round((doneChk / brand_kit.profile_checklist.length) * 100);
-  const hl = brand_kit.headlines[state.headlineIdx] || brand_kit.headlines[0];
-  const expText = Array.isArray(brand_kit.experience_bullets)
-    ? brand_kit.experience_bullets.map((b) => `• ${b}`).join("\n")
-    : String(brand_kit.experience_bullets || "");
-
-  const counters = [
-    ["posts", "LinkedIn Posts (2-3/wk)"],
-    ["comments", "Comments (5-10/wk)"],
-    ["articles", "Articles (1/month)"],
-    ["demos", "Demo Clips (2-3m)"],
-    ["oss_prs", "OSS PRs Merged"],
-    ["meetups", "Meetups / Hackathons"],
-  ];
-
-  document.getElementById("view-brand").innerHTML = `
-    <div class="studio-split">
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">Profile Readiness</h3>
-              <div class="muted small">${doneChk} / ${brand_kit.profile_checklist.length} completed</div>
-            </div>
-            <strong class="mono">${chkPct}%</strong>
-          </div>
-          <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-green" style="width:${chkPct}%"></div></div>
-          <div style="display:flex;flex-direction:column;gap:7px;">
-            ${brand_kit.profile_checklist.map((item) => `
-              <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);">
-                <input type="checkbox" style="width:auto;margin-top:3px;" ${item.done ? "checked" : ""} onchange="toggleProfileCheck('${esc(item.id)}')" />
-                <span style="font-size:12.5px;${item.done ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(item.item)}</span>
-              </label>
-            `).join("")}
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">Visibility Scoreboard</h3>
-              <div class="muted small">Goal by Phase 4-6: 25+ posts, 3-4+ articles</div>
-            </div>
-          </div>
-          <div class="grid-2" style="gap:10px;margin-bottom:0;">
-            ${counters.map(([k, lbl]) => `
-              <div class="copy-box" style="margin-bottom:0;">
-                <div class="small muted">${lbl}</div>
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
-                  <strong class="mono" style="font-size:20px;">${marketing_weekly[k] || 0}</strong>
-                  <div style="display:flex;gap:4px;">
-                    <button class="icon-btn" onclick="bumpMarketing('${k}', -1)">-</button>
-                    <button class="btn btn-primary btn-sm" onclick="bumpMarketing('${k}', 1)">+1</button>
-                  </div>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <div class="card">
-          <div class="card-head">
-            <h3 class="card-title">LinkedIn Headline Switcher (By Phase)</h3>
-            <button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button>
-          </div>
-          <div class="subtabs" style="margin-bottom:10px;">
-            ${brand_kit.headlines.map((h, i) => {
-              const labels = ["P1-2 · Default", "P1-2 · 3 Yrs Scale", "P3+ · Hybrid ML+GenAI", "P4+ · AI-First"];
-              return `<button class="subtab ${i === state.headlineIdx ? "active" : ""}" style="padding:5px 12px;font-size:12px;" onclick="state.headlineIdx=${i};renderBrand()">${esc(labels[i] || h.stage)}</button>`;
-            }).join("")}
-          </div>
-          <div class="copy-box" style="margin-bottom:10px;">
-            <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)}</div>
-            <p class="copy-text" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p>
-          </div>
-          <div class="copy-box">
-            <div class="copy-box-head">
-              <span class="badge badge-indigo">Top 8–10 LinkedIn Skills Order</span>
-              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy Skills</button>
-            </div>
-            <p class="copy-text mono small">${esc(brand_kit.skills_order)}</p>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3 class="card-title" style="margin-bottom:12px;">Copy-Paste Copy Deck</h3>
-          <div class="copy-box">
-            <div class="copy-box-head">
-              <span class="badge badge-indigo">LinkedIn About Section</span>
-              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button>
-            </div>
-            <p class="copy-text small">${esc(brand_kit.about_section)}</p>
-          </div>
-
-          <div class="copy-box">
-            <div class="copy-box-head">
-              <span class="badge badge-accent">Salesforce Experience Bullets (Metrics Pattern)</span>
-              <button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button>
-            </div>
-            <p class="copy-text small">${esc(expText)}</p>
-          </div>
-
-          <div class="grid-2" style="margin-bottom:0;">
-            <div class="copy-box" style="margin-bottom:0;">
-              <div class="copy-box-head">
-                <span class="badge badge-indigo">Week 1 Post Starter</span>
-                <button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button>
-              </div>
-              <p class="copy-text small">${esc(brand_kit.post1_template)}</p>
-            </div>
-
-            <div class="copy-box" style="margin-bottom:0;">
-              <div class="copy-box-head">
-                <span class="badge badge-green">Hiring Manager Cold Outreach</span>
-                <button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button>
-              </div>
-              <p class="copy-text small">${esc(brand_kit.outreach_template)}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function copyText(idx, kind) {
-  const bk = state.db.brand_kit;
-  let txt = "";
-  if (kind === "headline") txt = bk.headlines[idx].text;
-  else if (kind === "about") txt = bk.about_section;
-  else if (kind === "skills") txt = bk.skills_order;
-  else if (kind === "post1") txt = bk.post1_template;
-  else if (kind === "outreach") txt = bk.outreach_template;
-  else if (kind === "exp") txt = Array.isArray(bk.experience_bullets) ? bk.experience_bullets.map((b) => `• ${b}`).join("\n") : String(bk.experience_bullets || "");
-  navigator.clipboard.writeText(txt).then(() => toast("📋 Copied to clipboard!"));
-}
-
-function toggleProfileCheck(id) {
-  const item = state.db.brand_kit.profile_checklist.find((x) => x.id === id);
-  if (item) { item.done = item.done ? 0 : 1; persist(); renderBrand(); }
-}
-
-function bumpMarketing(key, delta) {
-  state.db.marketing_weekly[key] = Math.max(0, (state.db.marketing_weekly[key] || 0) + delta);
-  persist();
-  renderBrand();
-}
-
-// --- VIEW 4: CERTIFICATIONS & PROOF GATES ---
-function renderGates() {
-  const { certifications, phases, proof_passed } = state.db;
-
-  document.getElementById("view-gates").innerHTML = `
-    <div class="card" style="margin-bottom:18px;">
-      <div class="card-head">
-        <div>
-          <h3 class="card-title">Selective Certifications Ribbon (2–3 Max — Projects &amp; Interviews Win Offers)</h3>
-          <div class="muted small">Always verify current exam names &amp; retirement dates on official Salesforce / AWS / Microsoft sites before booking.</div>
-        </div>
-      </div>
-      <div class="grid-4" style="margin-bottom:0;">
+    ` : state.proveTab === "certs" ? `
+      <div class="grid-2">
         ${certifications.map((c) => {
-          const b = c.status === "Certified" ? "badge-green" : c.status === "Studying" || c.status === "Booked" ? "badge-amber" : "badge-indigo";
+          const b = c.status === "Certified" ? "badge-green" : c.status === "Studying" || c.status === "Booked" ? "badge-amber" : "badge-blue";
           return `
-            <div class="copy-box" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+            <div class="surface-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
               <div>
-                <div class="copy-box-head">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
                   <span class="badge ${b}">${esc(c.priority)}</span>
                   <span class="small muted mono">${esc(c.target_phase)}</span>
                 </div>
-                <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${esc(c.name)}</div>
-                <div class="small muted">${esc(c.why)}</div>
+                <h3 style="margin:0 0 6px;font-size:16px;">${esc(c.name)}</h3>
+                <p class="small muted" style="margin:0;">${esc(c.why)}</p>
               </div>
               <select onchange="updateCertStatus('${esc(c.id)}', this.value)">
                 ${["Not started","Studying","Booked","Certified","Skipped"].map((s)=>`<option value="${s}" ${c.status===s?"selected":""}>${s}</option>`).join("")}
@@ -760,33 +578,25 @@ function renderGates() {
           `;
         }).join("")}
       </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div>
-          <h3 class="card-title">Rule of Proof: 6 Mandatory Phase Exit Gates</h3>
-          <div class="muted small">Pass every verification bullet before advancing to the next phase.</div>
-        </div>
-      </div>
-      <div class="grid-3" style="margin-bottom:0;">
+    ` : `
+      <div class="grid-2">
         ${[1,2,3,4,5,6].map((p) => {
           const ph = phases[String(p)];
           const checkedCount = ph.proof_test.filter((_, idx) => proof_passed[`p${p}_${idx}`]).length;
           const allPass = checkedCount === ph.proof_test.length;
           return `
-            <div class="copy-box" style="margin-bottom:0;border-top:3px solid ${allPass ? "var(--green)" : "var(--primary)"};">
-              <div class="copy-box-head">
-                <strong style="font-size:13.5px;">${esc(ph.name)}</strong>
-                <span class="badge ${allPass ? "badge-green" : "badge-amber"} mono">${checkedCount}/${ph.proof_test.length}</span>
+            <div class="surface-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <h3 style="margin:0;font-size:15px;">${esc(ph.name)}</h3>
+                <span class="badge ${allPass?"badge-green":"badge-amber"} mono">${checkedCount}/${ph.proof_test.length} Passed</span>
               </div>
-              <div class="small muted" style="margin-bottom:8px;">${esc(ph.weeks)} · ${esc(ph.goal)}</div>
-              <div style="display:flex;flex-direction:column;gap:6px;">
+              <div class="small muted" style="margin-bottom:12px;">${esc(ph.weeks)} · ${esc(ph.goal)}</div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
                 ${ph.proof_test.map((pt, idx) => {
                   const key = `p${p}_${idx}`;
                   const ok = !!proof_passed[key];
                   return `
-                    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;">
+                    <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;padding:7px 9px;border-radius:9px;background:var(--surface-2);">
                       <input type="checkbox" style="width:auto;margin-top:3px;" ${ok ? "checked" : ""} onchange="toggleProof('${key}')" />
                       <span style="${ok ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(pt)}</span>
                     </label>
@@ -797,7 +607,7 @@ function renderGates() {
           `;
         }).join("")}
       </div>
-    </div>
+    `}
   `;
 }
 
@@ -809,52 +619,13 @@ function updateCertStatus(id, val) {
 function toggleProof(key) {
   state.db.proof_passed[key] = !state.db.proof_passed[key];
   persist();
-  renderGates();
+  renderProve();
 }
 
-// --- VIEW 5: 4 HYBRID PROJECTS SHOWCASE ---
-function renderProjects() {
-  const { projects } = state.db;
-  document.getElementById("view-projects").innerHTML = `
-    <div class="alert-banner alert-indigo">
-      <span><strong>What Commands ₹42–70 LPA:</strong> Lead every project with measured numbers — e.g. <em>"Reduced hallucination rate from 18% to 6% with reranking &amp; citations"</em> or <em>"Cut query cost 40% via model routing"</em>.</span>
-    </div>
-    <div class="grid-2">
-      ${projects.map((p, idx) => {
-        const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-indigo";
-        return `
-          <div class="card project-card">
-            <div class="project-num">0${idx + 1}</div>
-            <div>
-              <div class="card-head">
-                <span class="badge badge-indigo">${esc(p.id)} · ${esc(p.phase)}</span>
-                <span class="badge ${bCls}">${esc(p.status)}</span>
-              </div>
-              <h3 style="margin:0 0 8px;font-size:17px;">${esc(p.name)}</h3>
-              <div class="small muted" style="margin-bottom:8px;">🛠 <strong>Stack:</strong> ${esc(p.stack)}</div>
-              <div class="small" style="margin-bottom:10px;">💡 <strong>Hiring Proof:</strong> ${esc(p.proof_focus)}</div>
-              <div class="metric-highlight">
-                <div><strong>🎯 Target Eval:</strong> ${esc(p.target_metric)}</div>
-                ${p.actual_metric ? `<div style="margin-top:4px;color:var(--green-text);"><strong>📈 Measured Actual:</strong> ${esc(p.actual_metric)}</div>` : ""}
-              </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
-              <div class="small">
-                ${p.repo_url ? `<a href="${esc(p.repo_url)}" target="_blank">GitHub ↗</a>` : '<span class="muted">No repo link yet</span>'}
-                ${p.demo_url ? ` · <a href="${esc(p.demo_url)}" target="_blank">Live Demo ↗</a>` : ""}
-                ${p.article_url ? ` · <a href="${esc(p.article_url)}" target="_blank">Article ↗</a>` : ""}
-              </div>
-              <button class="btn btn-primary btn-sm" onclick="openProjectModal('${esc(p.id)}')">Update Metrics &amp; Links</button>
-            </div>
-          </div>
-        `;
-      }).join("")}
-    </div>
-  `;
-}
-
-// --- VIEW 6: DSA & 18 SYSDESIGN ---
-function renderDSA() {
+// =========================================================================
+// VIEW 4: PRACTICE (159 LEETCODE + 18 SYSTEM DESIGNS)
+// =========================================================================
+function renderPractice() {
   const { leetcode, dsa_patterns, sysdesign } = state.db;
   const todayStr = isoToday();
   const isSolved = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
@@ -869,7 +640,6 @@ function renderDSA() {
 
   const overdueList = leetcode.filter((r) => ["OVERDUE", "DUE TODAY"].includes(revStat(r)));
   const f = state.dsaFilter;
-
   const patCards = dsa_patterns.map((p) => {
     const rows = leetcode.filter((r) => r.pattern === p);
     const sol = rows.filter(isSolved).length;
@@ -887,30 +657,37 @@ function renderDSA() {
     return true;
   });
 
-  document.getElementById("view-dsa").innerHTML = `
-    <div class="subtabs">
-      <button class="subtab ${state.dsaTab === "dsa" ? "active" : ""}" onclick="state.dsaTab='dsa';renderDSA()">LeetCode (${leetcode.filter(isSolved).length} / 150-200 Target)</button>
-      <button class="subtab ${state.dsaTab === "sys" ? "active" : ""}" onclick="state.dsaTab='sys';renderDSA()">18 LLM &amp; Hybrid ML System Designs (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
+  document.getElementById("view-practice").innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1 class="page-h1">Interview Practice</h1>
+        <p class="page-lead">Build interview speed steadily alongside weekly project work.</p>
+      </div>
     </div>
 
-    ${state.dsaTab === "dsa" ? `
+    <div class="seg-bar">
+      <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${leetcode.filter(isSolved).length} / 150–200 Target)</button>
+      <button class="seg-btn ${state.practiceTab==="sys"?"active":""}" onclick="state.practiceTab='sys';renderPractice()">📐 18 LLM &amp; Hybrid ML SysDesigns (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
+    </div>
+
+    ${state.practiceTab === "dsa" ? `
       ${overdueList.length > 0 ? `
-        <div class="alert-banner alert-red">
-          <span>⏰ <strong>${overdueList.length} DSA problem(s) due for +7d spaced revision!</strong></span>
-          <button class="btn btn-danger btn-sm" onclick="state.dsaFilter.status='Overdue';renderDSA()">Show Overdue</button>
+        <div class="alert-pill alert-red">
+          <span>⏰ <strong>${overdueList.length} DSA problem(s) due for +7d spaced revision</strong></span>
+          <button class="btn btn-danger btn-sm" onclick="state.dsaFilter.status='Overdue';renderPractice()">Show Overdue</button>
         </div>
       ` : ""}
       <div class="pattern-grid">
         ${patCards.map((x) => `
-          <div class="pattern-card ${f.pattern === x.p ? "active" : ""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderDSA();">
+          <div class="pattern-tile ${f.pattern === x.p ? "active" : ""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderPractice();">
             <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:5px;">
               <span>${esc(x.p)}</span><span class="mono">${x.sol}/${x.tot}</span>
             </div>
-            <div class="progress-track"><div class="progress-fill ${x.pct===100?"is-green":""}" style="width:${x.pct}%"></div></div>
+            <div class="progress-track"><div class="progress-fill ${x.pct===100?"is-done":""}" style="width:${x.pct}%"></div></div>
           </div>
         `).join("")}
       </div>
-      <div class="filter-bar">
+      <div class="toolbar">
         <select id="dfPat"><option value="ALL">All 16 Patterns</option>${dsa_patterns.map(p=>`<option value="${esc(p)}" ${f.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select>
         <select id="dfDiff"><option value="ALL">All Diff</option>${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${f.diff===d?"selected":""}>${d}</option>`).join("")}</select>
         <select id="dfStat">
@@ -922,8 +699,8 @@ function renderDSA() {
         <input type="text" class="grow" id="dfQ" placeholder="Search problem..." value="${esc(f.q)}" />
         <button class="btn btn-primary btn-sm" onclick="openLCModal(null)">+ Add Problem</button>
       </div>
-      <div class="card table-wrap">
-        <table class="data-table">
+      <div class="surface-card table-wrap">
+        <table class="clean-table">
           <thead><tr><th>Problem</th><th>Pattern</th><th>Diff</th><th>Solved</th><th>Time</th><th>Revisit (+7d)</th><th>Key Idea</th><th>Action</th></tr></thead>
           <tbody>
             ${filteredLC.map((r) => {
@@ -941,7 +718,7 @@ function renderDSA() {
                   <td class="small">${esc(r.key_idea || "—")}</td>
                   <td style="white-space:nowrap;">
                     <button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r) ? "Edit" : "Log"}</button>
-                    ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs) ? `<button class="btn btn-success btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>` : ""}
+                    ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs) ? `<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>` : ""}
                   </td>
                 </tr>
               `;
@@ -950,19 +727,19 @@ function renderDSA() {
         </table>
       </div>
     ` : `
-      <div class="filter-bar">
-        <button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderDSA()">All (18)</button>
-        <button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderDSA()">9 LLM SysDesign</button>
-        <button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderDSA()">9 Hybrid ML SysDesign</button>
+      <div class="toolbar">
+        <button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderPractice()">All (18)</button>
+        <button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderPractice()">9 LLM SysDesign</button>
+        <button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderPractice()">9 Hybrid ML SysDesign</button>
       </div>
-      <div class="card table-wrap">
-        <table class="data-table">
+      <div class="surface-card table-wrap">
+        <table class="clean-table">
           <thead><tr><th>ID</th><th>Category</th><th>When</th><th>System Design Case</th><th>Trade-Offs &amp; Metrics</th><th>Practiced</th><th>Mocked</th><th>Conf</th><th>Log</th></tr></thead>
           <tbody>
             ${sysdesign.filter(x => state.sysFilter === "ALL" || x.category === state.sysFilter).map((s) => `
               <tr>
                 <td class="mono"><strong>${esc(s.id)}</strong></td>
-                <td><span class="badge badge-indigo">${esc(s.category)}</span></td>
+                <td><span class="badge badge-blue">${esc(s.category)}</span></td>
                 <td class="small mono">${esc(s.when)}</td>
                 <td><strong>${esc(s.name)}</strong></td>
                 <td class="small muted">${esc(s.tradeoffs)}</td>
@@ -978,79 +755,170 @@ function renderDSA() {
     `}
   `;
 
-  if (state.dsaTab === "dsa") {
-    document.getElementById("dfPat").onchange = (e) => { state.dsaFilter.pattern = e.target.value; renderDSA(); };
-    document.getElementById("dfDiff").onchange = (e) => { state.dsaFilter.diff = e.target.value; renderDSA(); };
-    document.getElementById("dfStat").onchange = (e) => { state.dsaFilter.status = e.target.value; renderDSA(); };
-    document.getElementById("dfQ").oninput = (e) => { state.dsaFilter.q = e.target.value; clearTimeout(window._dQ); window._dQ = setTimeout(renderDSA, 200); };
+  if (state.practiceTab === "dsa") {
+    document.getElementById("dfPat").onchange = (e) => { state.dsaFilter.pattern = e.target.value; renderPractice(); };
+    document.getElementById("dfDiff").onchange = (e) => { state.dsaFilter.diff = e.target.value; renderPractice(); };
+    document.getElementById("dfStat").onchange = (e) => { state.dsaFilter.status = e.target.value; renderPractice(); };
+    document.getElementById("dfQ").oninput = (e) => { state.dsaFilter.q = e.target.value; clearTimeout(window._dQ); window._dQ = setTimeout(renderPractice, 200); };
   }
 }
 
-// --- VIEW 7: ₹42-70L PIPELINE, NEGOTIATION & BACKUP ---
-function renderPipeline() {
-  const { pipeline, settings } = state.db;
+// =========================================================================
+// VIEW 5: CAREER & BRAND (LINKEDIN KIT | OFFER PIPELINE | BACKUP & SETTINGS)
+// =========================================================================
+function renderCareer() {
+  const { brand_kit, marketing_weekly, pipeline, settings } = state.db;
+  const doneChk = brand_kit.profile_checklist.filter((x) => x.done).length;
+  const chkPct = Math.round((doneChk / brand_kit.profile_checklist.length) * 100);
+  const hl = brand_kit.headlines[state.headlineIdx] || brand_kit.headlines[0];
+  const expText = Array.isArray(brand_kit.experience_bullets) ? brand_kit.experience_bullets.map((b) => `• ${b}`).join("\n") : String(brand_kit.experience_bullets || "");
   const best = pipeline.reduce((mx, p) => Math.max(mx, Number(p.offer_lpa || 0)), 0);
   const activeCount = pipeline.filter((p) => ["Screen","Tech/Coding","SysDesign","Final Loop"].includes(p.stage)).length;
   const offerCount = pipeline.filter((p) => p.stage === "Offer" || p.stage === "Signed").length;
 
-  document.getElementById("view-pipeline").innerHTML = `
-    <div class="grid-4">
-      <div class="kpi-card"><div class="kpi-label">Target Companies</div><div class="kpi-val">${pipeline.length}<span class="muted small">/50</span></div><div class="kpi-sub">Tier 1-3 Priority</div></div>
-      <div class="kpi-card"><div class="kpi-label">Active Loops</div><div class="kpi-val">${activeCount}</div><div class="kpi-sub">Time final rounds together</div></div>
-      <div class="kpi-card"><div class="kpi-label">Offers in Hand</div><div class="kpi-val">${offerCount}</div><div class="kpi-sub">Multiple offers = +20–40%</div></div>
-      <div class="kpi-card"><div class="kpi-label">Best Offer (LPA)</div><div class="kpi-val">₹${best}L</div><div class="kpi-sub">Goal: ₹${settings.target_lpa}–${settings.stretch_lpa} LPA</div></div>
-    </div>
+  const counters = [
+    ["posts", "LinkedIn Posts (2-3/wk)"],
+    ["comments", "Comments (5-10/wk)"],
+    ["articles", "Articles (1/mo)"],
+    ["demos", "Demo Clips (2-3m)"],
+    ["oss_prs", "OSS PRs"],
+    ["meetups", "Meetups / Hackathons"],
+  ];
 
-    <div class="grid-4">
-      <div class="card" style="border-top:3px solid var(--primary);">
-        <span class="badge badge-indigo">TIER 1 · HIGHEST PAY + RSUs</span>
-        <h4 style="margin:8px 0 6px;">Global Tech &amp; AI Labs</h4>
-        <p class="small muted" style="margin:0;">Google, Atlassian, Uber, Adobe, Salesforce, Databricks — high interview bar, ₹42–70 LPA hybrid ceiling.</p>
-      </div>
-      <div class="card" style="border-top:3px solid var(--accent);">
-        <span class="badge badge-accent">TIER 2 · ESOP UPSIDE</span>
-        <h4 style="margin:8px 0 6px;">Funded AI Startups &amp; SaaS</h4>
-        <p class="small muted" style="margin:0;">Value shipped end-to-end RAG/agents, latency/cost eval numbers &amp; product ownership.</p>
-      </div>
-      <div class="card" style="border-top:3px solid var(--green);">
-        <span class="badge badge-green">TIER 3 · BEST BALANCE</span>
-        <h4 style="margin:8px 0 6px;">US/EU GCCs (Pune / BLR / HYD)</h4>
-        <p class="small muted" style="margin:0;">Strong base + balance; enterprise CRM &amp; permissions expertise converts well (₹22–35L+ step-1).</p>
-      </div>
-      <div class="card" style="border-top:3px solid var(--border-strong);">
-        <span class="badge">TIER 4 · FALLBACK ROUTE</span>
-        <h4 style="margin:8px 0 6px;">Salesforce Consultancies</h4>
-        <p class="small muted" style="margin:0;">Accenture, Deloitte, Slalom — fastest Agentforce entry, lowest compensation ceiling.</p>
+  document.getElementById("view-career").innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1 class="page-h1">Career &amp; Brand</h1>
+        <p class="page-lead">Positioning kit, ₹42–70 LPA offer pipeline, and cross-device JSON/CSV backups.</p>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:18px;">
-      <div class="card-head">
-        <div>
-          <h3 class="card-title">30–50 Company Outreach &amp; Interview Pipeline</h3>
-          <div class="muted small">Apply in waves starting Phase 4 (Week 47+) · Anchor on scope/market band, never share current CTC first</div>
+    <div class="seg-bar">
+      <button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Kit &amp; Templates</button>
+      <button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Offer Pipeline</button>
+      <button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Settings &amp; Export</button>
+    </div>
+
+    ${state.careerTab === "brand" ? `
+      <div class="grid-2" style="align-items:start;">
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="surface-card">
+            <div class="section-bar">
+              <div>
+                <h3 class="section-title">LinkedIn Profile Readiness</h3>
+                <div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div>
+              </div>
+            </div>
+            <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div>
+            <div style="display:flex;flex-direction:column;gap:7px;">
+              ${brand_kit.profile_checklist.map((item) => `
+                <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);">
+                  <input type="checkbox" style="width:auto;margin-top:3px;" ${item.done ? "checked" : ""} onchange="toggleProfileCheck('${esc(item.id)}')" />
+                  <span class="small" style="${item.done ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(item.item)}</span>
+                </label>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="section-title" style="margin-bottom:10px;">Visibility Scoreboard</h3>
+            <div class="grid-2" style="gap:10px;">
+              ${counters.map(([k, lbl]) => `
+                <div class="copy-box" style="margin-bottom:0;">
+                  <div class="small muted">${lbl}</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
+                    <strong class="mono" style="font-size:19px;">${marketing_weekly[k] || 0}</strong>
+                    <div style="display:flex;gap:4px;">
+                      <button class="icon-pill" style="width:28px;height:28px;" onclick="bumpMarketing('${k}', -1)">-</button>
+                      <button class="btn btn-primary btn-sm" onclick="bumpMarketing('${k}', 1)">+1</button>
+                    </div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
         </div>
-        <button class="btn btn-primary" onclick="openPipelineModal(null)">+ Add Target Company</button>
+
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="surface-card">
+            <div class="section-bar">
+              <h3 class="section-title">1-Click Headline Switcher</h3>
+              <button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button>
+            </div>
+            <div class="seg-bar" style="margin-bottom:10px;">
+              ${brand_kit.headlines.map((h, i) => {
+                const labels = ["P1-2 · Default", "P1-2 · 3 Yrs", "P3+ · Hybrid", "P4+ · AI-First"];
+                return `<button class="seg-btn ${i===state.headlineIdx?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.headlineIdx=${i};renderCareer()">${esc(labels[i] || h.stage)}</button>`;
+              }).join("")}
+            </div>
+            <div class="copy-box">
+              <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)}</div>
+              <p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p>
+            </div>
+            <div class="copy-box" style="margin-bottom:0;">
+              <div class="copy-head"><span class="badge badge-blue">Top LinkedIn Skills Order</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button></div>
+              <p class="copy-pre mono small">${esc(brand_kit.skills_order)}</p>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3>
+            <div class="copy-box">
+              <div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div>
+              <p class="copy-pre small">${esc(brand_kit.about_section)}</p>
+            </div>
+            <div class="copy-box">
+              <div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div>
+              <p class="copy-pre small">${esc(expText)}</p>
+            </div>
+            <div class="copy-box">
+              <div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div>
+              <p class="copy-pre small">${esc(brand_kit.post1_template)}</p>
+            </div>
+            <div class="copy-box" style="margin-bottom:0;">
+              <div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div>
+              <p class="copy-pre small">${esc(brand_kit.outreach_template)}</p>
+            </div>
+          </div>
+        </div>
       </div>
-      ${pipeline.length === 0 ? `
-        <div class="alert-indigo alert-banner" style="margin-bottom:0;">
-          <span>Build your 30–50 company target pipeline here so final rounds overlap in a 2-week negotiation window.</span>
-          <button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button>
+    ` : state.careerTab === "pipeline" ? `
+      <div class="grid-4" style="margin-bottom:18px;">
+        <div class="surface-card"><div class="mini-label">Target Companies</div><div class="mini-val mono" style="font-size:22px;">${pipeline.length}<span class="muted small">/50</span></div><div class="small muted">Tier 1-3 Focus</div></div>
+        <div class="surface-card"><div class="mini-label">Active Loops</div><div class="mini-val mono" style="font-size:22px;">${activeCount}</div><div class="small muted">Overlap final rounds</div></div>
+        <div class="surface-card"><div class="mini-label">Offers in Hand</div><div class="mini-val mono" style="font-size:22px;">${offerCount}</div><div class="small muted">2-3 offers = +20–40%</div></div>
+        <div class="surface-card"><div class="mini-label">Best Offer</div><div class="mini-val mono" style="font-size:22px;">₹${best}L</div><div class="small muted">Target ₹${settings.target_lpa}–${settings.stretch_lpa}L</div></div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:18px;">
+        <div class="surface-card"><span class="badge badge-blue">TIER 1 · HIGHEST PAY</span><h4 style="margin:8px 0 4px;">Global Tech &amp; AI Labs</h4><p class="small muted" style="margin:0;">Google, Atlassian, Uber, Adobe, Salesforce, Databricks — ₹42–70 LPA.</p></div>
+        <div class="surface-card"><span class="badge badge-amber">TIER 2 · ESOP UPSIDE</span><h4 style="margin:8px 0 4px;">Funded AI Startups</h4><p class="small muted" style="margin:0;">Value shipped RAG/agent evals &amp; end-to-end ownership.</p></div>
+        <div class="surface-card"><span class="badge badge-green">TIER 3 · BEST BALANCE</span><h4 style="margin:8px 0 4px;">US/EU GCCs (Pune/BLR)</h4><p class="small muted" style="margin:0;">Enterprise CRM/data depth converts fast (₹22–35L+ step-1).</p></div>
+        <div class="surface-card"><span class="badge">TIER 4 · FALLBACK</span><h4 style="margin:8px 0 4px;">SF Consultancies</h4><p class="small muted" style="margin:0;">Accenture, Deloitte, Slalom — lower ceiling, safety net.</p></div>
+      </div>
+
+      <div class="surface-card">
+        <div class="section-bar">
+          <div><h3 class="section-title">30–50 Company Outreach &amp; Interview Pipeline</h3><div class="small muted">Never share current CTC first; anchor on scope &amp; market band.</div></div>
+          <button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">+ Add Target Company</button>
         </div>
-      ` : `
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Company</th><th>Tier</th><th>Target Role</th><th>Contact / Referral</th><th>Stage</th><th>Follow-Up (+7d)</th><th>Offer (LPA)</th><th>Next Step</th><th>Edit</th></tr></thead>
-            <tbody>
-              ${pipeline.map((p) => {
-                const sCls = ["Offer","Signed"].includes(p.stage) ? "badge-green" : ["Screen","Tech/Coding","SysDesign","Final Loop"].includes(p.stage) ? "badge-amber" : "badge";
-                return `
+        ${pipeline.length === 0 ? `
+          <div class="alert-pill alert-blue" style="margin-bottom:0;">
+            <span>Add your 30–50 target companies here starting Phase 4.</span>
+            <button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button>
+          </div>
+        ` : `
+          <div class="table-wrap">
+            <table class="clean-table">
+              <thead><tr><th>Company</th><th>Tier</th><th>Target Role</th><th>Contact</th><th>Stage</th><th>Follow-Up</th><th>Offer</th><th>Next Step</th><th>Edit</th></tr></thead>
+              <tbody>
+                ${pipeline.map((p) => `
                   <tr>
                     <td><strong>${esc(p.company)}</strong></td>
                     <td class="small">${esc(p.tier)}</td>
                     <td class="small">${esc(p.role)}</td>
                     <td class="small muted">${esc(p.contact)}</td>
-                    <td><span class="badge ${sCls}">${esc(p.stage)}</span></td>
+                    <td><span class="badge">${esc(p.stage)}</span></td>
                     <td class="small mono">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td>
                     <td class="mono"><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td>
                     <td class="small">${esc(p.next_action || "—")}</td>
@@ -1059,69 +927,62 @@ function renderPipeline() {
                       <button class="btn btn-ghost btn-sm" onclick="delPipe(${p.id})">🗑</button>
                     </td>
                   </tr>
-                `;
-              }).join("")}
-            </tbody>
-          </table>
-        </div>
-      `}
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:10px;">Portal Settings</h3>
-        <div class="form-grid">
-          <div class="form-field"><label>Start Date (Day 1 = Mon)</label><input type="date" id="setStart" value="${esc(settings.start_date)}" /></div>
-          <div class="form-field"><label>Weekly Hours Target</label><input type="number" step="1" id="setHrs" value="${settings.weekly_hrs_target}" /></div>
-          <div class="form-field"><label>Step-1 Floor (LPA)</label><input type="number" id="setFloor" value="${settings.floor_lpa}" /></div>
-          <div class="form-field"><label>Hybrid Target (LPA)</label><input type="number" id="setTarget" value="${settings.target_lpa}" /></div>
-        </div>
-        <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
       </div>
-      <div class="card">
-        <h3 class="card-title" style="margin-bottom:10px;">Backup, Restore &amp; CSV Export</h3>
-        <p class="small muted">All changes auto-save locally in your browser (<code>localStorage</code>). Export JSON to move across devices, or export CSV for Excel.</p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
-          <button class="btn btn-success" onclick="exportCSV()">⬇ Export CSV (Excel)</button>
-          <button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button>
-          <label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label>
+    ` : `
+      <div class="grid-2">
+        <div class="surface-card">
+          <h3 class="section-title" style="margin-bottom:12px;">Portal Settings</h3>
+          <div class="form-grid">
+            <div class="form-field"><label>Start Date (Day 1 = Mon)</label><input type="date" id="setStart" value="${esc(settings.start_date)}" /></div>
+            <div class="form-field"><label>Weekly Hours Target</label><input type="number" step="1" id="setHrs" value="${settings.weekly_hrs_target}" /></div>
+            <div class="form-field"><label>Step-1 Floor (LPA)</label><input type="number" id="setFloor" value="${settings.floor_lpa}" /></div>
+            <div class="form-field"><label>Hybrid Target (LPA)</label><input type="number" id="setTarget" value="${settings.target_lpa}" /></div>
+          </div>
+          <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+        </div>
+        <div class="surface-card">
+          <h3 class="section-title" style="margin-bottom:12px;">Backup, Restore &amp; Excel CSV Export</h3>
+          <p class="small muted">Changes save automatically in browser <code>localStorage</code>. Download a JSON snapshot to move across laptop &amp; phone.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button>
+            <button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button>
+            <label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label>
+          </div>
         </div>
       </div>
-    </div>
+    `}
   `;
 }
 
-// --- Actions & Modals ---
-function openModal(title, html) {
-  document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalBody").innerHTML = html;
-  document.getElementById("modalBackdrop").classList.remove("hidden");
-}
-function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
-
-function startTaskTimer(id) {
+// =========================================================================
+// INSPECTOR DRAWER, COMMAND PALETTE (CTRL+K) & MODALS
+// =========================================================================
+function openTaskDrawer(id) {
   const t = state.db.tasks.find((x) => x.id === id);
   if (!t) return;
-  const now = new Date();
-  if (!t.start_time) t.start_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
-  state.db.active_timer = { task_id: id, started_at: now.toISOString() };
-  persist(); toast("⏱ Focus timer started!"); refreshAll();
-}
-
-function toggleTask(id) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
-  t.done = t.done ? 0 : 1;
-  if (t.done && t.actual_hrs == null) t.actual_hrs = t.planned_hrs;
-  else if (!t.done && !t.start_time) t.actual_hrs = null;
-  persist(); toast(t.done ? "✓ Task completed!" : "Marked pending."); refreshAll();
-}
-
-function openTaskModal(id) {
-  const t = state.db.tasks.find((x) => x.id === id);
-  if (!t) return;
-  openModal(`Log Time & Notes — Week ${t.week}`, `
-    <p class="small muted">${esc(t.topic)}</p>
+  const dt = addDays(state.db.settings.start_date || "2026-12-28", t.day_offset);
+  const isRunning = state.db.active_timer && state.db.active_timer.task_id === t.id;
+  document.getElementById("drawerTitle").textContent = `Week ${String(t.week).padStart(2,"0")} · ${t.day_name}`;
+  document.getElementById("drawerBody").innerHTML = `
+    <div style="margin-bottom:14px;">
+      <span class="badge badge-blue">${esc(t.category)}</span>
+      <span class="badge mono">${dt}</span>
+      <h2 style="margin:8px 0 6px;font-size:18px;">${esc(t.topic)}</h2>
+      <p class="small muted" style="margin:0;">${esc(t.description)}</p>
+    </div>
+    <div class="copy-box" style="margin-bottom:16px;">
+      <div class="small"><strong>✅ Done when:</strong> ${esc(t.done_when)}</div>
+      <div class="small muted mono" style="margin-top:4px;">Planned: ${Number(t.planned_hrs).toFixed(2)} hrs</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
+      ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="closeDrawer();startTaskTimer(${t.id})">▶ Start Timer</button>` : ""}
+      <button class="btn ${t.done ? "btn-outline" : "btn-emerald"} btn-sm" onclick="toggleTask(${t.id});openTaskDrawer(${t.id})">${t.done ? "↩ Mark Pending" : "✓ Mark Done"}</button>
+    </div>
     <div class="form-grid">
       <div class="form-field"><label>Start Time</label><input type="time" id="mSt" value="${esc(t.start_time)}" /></div>
       <div class="form-field"><label>End Time</label><input type="time" id="mEn" value="${esc(t.end_time)}" /></div>
@@ -1130,15 +991,17 @@ function openTaskModal(id) {
         <select id="mDone"><option value="0" ${!t.done?"selected":""}>Pending</option><option value="1" ${t.done?"selected":""}>Done</option></select>
       </div>
     </div>
-    <div class="form-field"><label>Notes / Learnings</label><textarea id="mNotes" rows="3">${esc(t.notes)}</textarea></div>
-    <div class="modal-actions">
-      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTaskModal(${id})">Save</button>
+    <div class="form-field"><label>Learning Notes &amp; Blockers</label><textarea id="mNotes" rows="4" placeholder="Write key takeaways in your own words...">${esc(t.notes)}</textarea></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn btn-outline" onclick="closeDrawer()">Close</button>
+      <button class="btn btn-primary" onclick="saveTaskDrawer(${id})">Save Log</button>
     </div>
-  `);
+  `;
+  document.getElementById("drawerBackdrop").classList.remove("hidden");
 }
+function closeDrawer() { document.getElementById("drawerBackdrop").classList.add("hidden"); }
 
-function saveTaskModal(id) {
+function saveTaskDrawer(id) {
   const t = state.db.tasks.find((x) => x.id === id);
   if (!t) return;
   t.start_time = document.getElementById("mSt").value;
@@ -1152,8 +1015,101 @@ function saveTaskModal(id) {
     let m = (h2 * 60 + m2) - (h1 * 60 + m1); if (m < 0) m += 1440;
     t.actual_hrs = Math.round((m / 60) * 100) / 100;
   }
-  persist(); closeModal(); toast("✓ Saved!"); refreshAll();
+  persist(); closeDrawer(); toast("✓ Log saved!"); refreshAll();
 }
+
+function openCmdPalette() {
+  document.getElementById("cmdBackdrop").classList.remove("hidden");
+  const inp = document.getElementById("cmdInput");
+  inp.value = "";
+  renderCmdResults("");
+  setTimeout(() => inp.focus(), 30);
+}
+function closeCmdPalette() { document.getElementById("cmdBackdrop").classList.add("hidden"); }
+
+function renderCmdResults(q) {
+  const term = q.trim().toLowerCase();
+  const items = [];
+  const navActions = [
+    { label: "Go to Today Focus View", meta: "Today", act: "closeCmdPalette();switchView('hub')" },
+    { label: "Browse 72-Week Roadmap", meta: "Roadmap", act: "closeCmdPalette();switchView('roadmap')" },
+    { label: "Open 4 Flagship Hybrid Projects", meta: "Build & Prove", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
+    { label: "Open 6 Phase Exit Proof Tests", meta: "Build & Prove", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
+    { label: "Open LeetCode & 18 SysDesign Tracker", meta: "Practice", act: "closeCmdPalette();switchView('practice')" },
+    { label: "Open LinkedIn Kit & Cold Outreach Templates", meta: "Career & Brand", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
+    { label: "Open ₹42–70L Offer Pipeline & Negotiation", meta: "Career & Brand", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
+  ];
+  navActions.filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
+
+  if (term.length >= 2) {
+    state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => {
+      items.push({
+        label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`,
+        meta: t.category,
+        act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})`
+      });
+    });
+    state.db.leetcode.filter((l) => l.problem.toLowerCase().includes(term)).slice(0, 5).forEach((l) => {
+      items.push({
+        label: `LeetCode: ${l.problem}`,
+        meta: l.pattern,
+        act: `closeCmdPalette();state.practiceTab='dsa';switchView('practice');openLCModal(${l.id})`
+      });
+    });
+  }
+
+  document.getElementById("cmdResults").innerHTML = items.length > 0
+    ? items.map((x) => `<button class="cmd-item" onclick="${x.act}"><span>${esc(x.label)}</span><span class="badge">${esc(x.meta)}</span></button>`).join("")
+    : `<div class="small muted" style="padding:12px;">No matches found for "${esc(q)}".</div>`;
+}
+
+function copyText(idx, kind) {
+  const bk = state.db.brand_kit;
+  let txt = "";
+  if (kind === "headline") txt = bk.headlines[idx].text;
+  else if (kind === "about") txt = bk.about_section;
+  else if (kind === "skills") txt = bk.skills_order;
+  else if (kind === "post1") txt = bk.post1_template;
+  else if (kind === "outreach") txt = bk.outreach_template;
+  else if (kind === "exp") txt = Array.isArray(bk.experience_bullets) ? bk.experience_bullets.map((b) => `• ${b}`).join("\n") : String(bk.experience_bullets || "");
+  navigator.clipboard.writeText(txt).then(() => toast("📋 Copied to clipboard!"));
+}
+
+function toggleProfileCheck(id) {
+  const item = state.db.brand_kit.profile_checklist.find((x) => x.id === id);
+  if (item) { item.done = item.done ? 0 : 1; persist(); renderCareer(); }
+}
+
+function bumpMarketing(key, delta) {
+  state.db.marketing_weekly[key] = Math.max(0, (state.db.marketing_weekly[key] || 0) + delta);
+  persist();
+  renderCareer();
+}
+
+function startTaskTimer(id) {
+  const t = state.db.tasks.find((x) => x.id === id);
+  if (!t) return;
+  const now = new Date();
+  if (!t.start_time) t.start_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  state.db.active_timer = { task_id: id, started_at: now.toISOString() };
+  persist(); toast("⏱ Focus session started!"); refreshAll();
+}
+
+function toggleTask(id) {
+  const t = state.db.tasks.find((x) => x.id === id);
+  if (!t) return;
+  t.done = t.done ? 0 : 1;
+  if (t.done && t.actual_hrs == null) t.actual_hrs = t.planned_hrs;
+  else if (!t.done && !t.start_time) t.actual_hrs = null;
+  persist(); toast(t.done ? "✓ Completed!" : "Marked pending."); refreshAll();
+}
+
+function openModal(title, html) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = html;
+  document.getElementById("modalBackdrop").classList.remove("hidden");
+}
+function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
 
 function openProjectModal(id) {
   const p = state.db.projects.find((x) => x.id === id);
@@ -1162,14 +1118,11 @@ function openProjectModal(id) {
     <div class="form-field"><label>Status</label>
       <select id="pjSt">${["Not started","In progress","Shipped","Deployed"].map(s=>`<option value="${s}" ${p.status===s?"selected":""}>${s}</option>`).join("")}</select>
     </div>
-    <div class="form-field"><label>Actual Eval / Benchmark Numbers</label><input type="text" id="pjAct" placeholder="e.g. Recall@5: 0.62 -> 0.81, Hallucination: 18% -> 6%" value="${esc(p.actual_metric)}" /></div>
+    <div class="form-field"><label>Actual Eval / Benchmark Numbers</label><input type="text" id="pjAct" placeholder="e.g. Recall@5: 0.62 -> 0.81" value="${esc(p.actual_metric)}" /></div>
     <div class="form-field"><label>GitHub Repo URL</label><input type="text" id="pjRepo" value="${esc(p.repo_url)}" /></div>
     <div class="form-field"><label>Live Demo / Video URL</label><input type="text" id="pjDemo" value="${esc(p.demo_url)}" /></div>
     <div class="form-field"><label>Published Article URL</label><input type="text" id="pjArt" value="${esc(p.article_url)}" /></div>
-    <div class="modal-actions">
-      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveProjectModal('${esc(p.id)}')">Save</button>
-    </div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveProjectModal('${esc(p.id)}')">Save</button></div>
   `);
 }
 
@@ -1189,7 +1142,7 @@ function openLCModal(id) {
     problem: "", pattern: state.db.dsa_patterns[0], difficulty: "Medium",
     date: isoToday(), solved_alone: "Yes", time_min: "", revisited: "", key_idea: "",
   };
-  openModal(id ? `Log: ${r.problem}` : "Add DSA / ML Coding Problem", `
+  openModal(id ? `Log: ${r.problem}` : "Add DSA Problem", `
     <div class="form-field"><label>Problem Name</label><input type="text" id="lcN" value="${esc(r.problem)}" /></div>
     <div class="form-grid">
       <div class="form-field"><label>Pattern</label><select id="lcP">${state.db.dsa_patterns.map(p=>`<option value="${esc(p)}" ${r.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select></div>
@@ -1210,8 +1163,7 @@ function saveLC(id) {
     problem: document.getElementById("lcN").value,
     pattern: document.getElementById("lcP").value,
     difficulty: document.getElementById("lcD").value,
-    date: dt,
-    solved_alone: document.getElementById("lcA").value,
+    date: dt, solved_alone: document.getElementById("lcA").value,
     time_min: document.getElementById("lcT").value ? Number(document.getElementById("lcT").value) : null,
     revisited: document.getElementById("lcR").value,
     revisit_date: dt ? addDays(dt, 7) : "",
@@ -1269,12 +1221,12 @@ function openPipelineModal(id) {
       <div class="form-field"><label>Target Role</label>
         <select id="ppRl">${["GenAI / LLM Engineer","AI Application Engineer","Full Stack AI Engineer","ML + GenAI Engineer","Agentforce / AI Dev (Entry)"].map(r=>`<option value="${r}" ${p.role===r?"selected":""}>${r}</option>`).join("")}</select>
       </div>
-      <div class="form-field"><label>Contact / Referral</label><input type="text" id="ppCt" placeholder="Hiring Mgr / Referral / Recruiter" value="${esc(p.contact)}" /></div>
+      <div class="form-field"><label>Contact / Referral</label><input type="text" id="ppCt" value="${esc(p.contact)}" /></div>
       <div class="form-field"><label>Date Sent</label><input type="date" id="ppDt" value="${esc(p.date_sent)}" /></div>
       <div class="form-field"><label>Stage</label>
         <select id="ppSt">${["Target","Applied","Referral Asked","Screen","Tech/Coding","SysDesign","Final Loop","Offer","Signed","Rejected"].map(s=>`<option value="${s}" ${p.stage===s?"selected":""}>${s}</option>`).join("")}</select>
       </div>
-      <div class="form-field"><label>Offer (LPA, INR)</label><input type="number" step="0.5" id="ppLpa" value="${p.offer_lpa}" /></div>
+      <div class="form-field"><label>Offer (LPA)</label><input type="number" step="0.5" id="ppLpa" value="${p.offer_lpa}" /></div>
       <div class="form-field"><label>Next Step</label><input type="text" id="ppNx" value="${esc(p.next_action)}" /></div>
     </div>
     <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="savePipe(${id ?? "null"})">Save</button></div>
@@ -1345,11 +1297,25 @@ function importJSON(ev) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
+  document.querySelectorAll(".nav-pill").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
   document.getElementById("btnTheme").addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark", true));
-  document.getElementById("btnQuickBackup").addEventListener("click", exportJSON);
+  document.getElementById("btnDrawerClose").addEventListener("click", closeDrawer);
+  document.getElementById("drawerBackdrop").addEventListener("click", (e) => { if (e.target.id === "drawerBackdrop") closeDrawer(); });
   document.getElementById("btnModalClose").addEventListener("click", closeModal);
   document.getElementById("modalBackdrop").addEventListener("click", (e) => { if (e.target.id === "modalBackdrop") closeModal(); });
+  document.getElementById("btnCmdOpen").addEventListener("click", openCmdPalette);
+  document.getElementById("btnCmdClose").addEventListener("click", closeCmdPalette);
+  document.getElementById("cmdBackdrop").addEventListener("click", (e) => { if (e.target.id === "cmdBackdrop") closeCmdPalette(); });
+  document.getElementById("cmdInput").addEventListener("input", (e) => renderCmdResults(e.target.value));
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openCmdPalette();
+    } else if (e.key === "Escape") {
+      closeCmdPalette(); closeDrawer(); closeModal();
+    }
+  });
 
   document.getElementById("btnTimerDone").addEventListener("click", () => {
     const at = state.db.active_timer; if (!at) return;
