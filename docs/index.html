@@ -1,17 +1,18 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="light" data-accent="prism">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CareerOS APEX — AI Engineering Spatial OS</title>
+  <title>CareerOS SINGULARITY — AI Engineering Spatial OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true">
     <div class="aurora-mesh"></div>
+    <div class="perspective-grid"></div>
     <div class="dot-grid"></div>
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
@@ -24,11 +25,11 @@
       <div class="navbar-inner">
         <div class="brand" onclick="switchView('hub')" role="button" tabindex="0">
           <div class="logo-mark">
-            <span>AX</span>
+            <span>AI</span>
             <span class="logo-ring"></span>
           </div>
           <div class="brand-meta">
-            <div class="brand-title">CareerOS <span class="ver-tag">APEX</span></div>
+            <div class="brand-title">CareerOS <span class="ver-tag">SINGULARITY</span></div>
             <div class="brand-sub">Salesforce 3 YOE → ₹42–70L Hybrid ML + GenAI</div>
           </div>
         </div>
@@ -36,9 +37,9 @@
         <nav class="nav-tabs" id="navList" aria-label="Main Navigation">
           <button class="nav-pill active" data-view="hub">Today</button>
           <button class="nav-pill" data-view="roadmap">Roadmap <span class="nav-subchip" id="navWeekChip">W01</span></button>
-          <button class="nav-pill" data-view="prove">Build &amp; RAG Lab</button>
+          <button class="nav-pill" data-view="prove">AI Labs</button>
           <button class="nav-pill" data-view="practice">
-            Practice <span class="nav-alert hidden" id="badgeOverdue">0</span>
+            Practice &amp; Mock <span class="nav-alert hidden" id="badgeOverdue">0</span>
           </button>
           <button class="nav-pill" data-view="career">Career &amp; Brand</button>
         </nav>
@@ -50,7 +51,8 @@
           </button>
           <span class="xp-chip mono" id="pillXP" title="Engineering Rank & XP">L1 · 0 XP</span>
           <span class="streak-chip" id="pillStreak" title="Active Study Streak">🔥 0d</span>
-          <button class="theme-pill" id="btnTheme" title="Toggle Night Vision / Aurora Day (Shortcut: D)">🌙 Night</button>
+          <button class="theme-pill" id="btnAccent" title="Switch Holographic Spectrum">💠 Prism</button>
+          <button class="theme-pill" id="btnTheme" title="Toggle Night Vision / Day Prism (Shortcut: D)">🌙 Night</button>
         </div>
       </div>
     </header>
@@ -90,12 +92,13 @@
 
     <!-- Floating Spatial Quick Dock -->
     <div class="floating-dock" role="toolbar" aria-label="Quick Launch Dock">
-      <button class="dock-btn" onclick="switchView('hub')" title="Today HUD (1)">🏠 <span>Hub</span></button>
-      <button class="dock-btn" onclick="switchView('roadmap')" title="Skill Graph (2)">🧬 <span>Graph</span></button>
-      <button class="dock-btn" onclick="state.proveTab='rag';switchView('prove')" title="Live RAG Simulator">🧪 <span>RAG Lab</span></button>
-      <button class="dock-btn" onclick="state.practiceTab='mock';switchView('practice')" title="15m Mock Interview">🎯 <span>Mock</span></button>
-      <button class="dock-btn" onclick="state.practiceTab='cards';switchView('practice')" title="3D Flashcards">🃏 <span>3D Recall</span></button>
-      <button class="dock-btn" onclick="openZenOverlay()" title="25m Deep Focus + Sound">🍅 <span>Zen</span></button>
+      <button class="dock-btn active" data-dock="hub" onclick="switchView('hub')" title="Today Spatial HUD (1)">🏠 <span>Hub</span></button>
+      <button class="dock-btn" data-dock="roadmap" onclick="switchView('roadmap')" title="72-Week Galaxy & Graph (2)">🧬 <span>Galaxy</span></button>
+      <button class="dock-btn" data-dock="rag" onclick="state.proveTab='rag';switchView('prove')" title="Live RAG & Eval Simulator">🧪 <span>RAG Lab</span></button>
+      <button class="dock-btn" data-dock="tensor" onclick="state.proveTab='tensor';switchView('prove')" title="Transformer & QLoRA Lab">🧠 <span>Tensor Lab</span></button>
+      <button class="dock-btn" data-dock="mock" onclick="state.practiceTab='mock';switchView('practice')" title="Auto-Graded AI Mock Interview">🎙 <span>AI Mock</span></button>
+      <button class="dock-btn" data-dock="cards" onclick="state.practiceTab='cards';switchView('practice')" title="3D Flashcard Arena">🃏 <span>3D Cards</span></button>
+      <button class="dock-btn" data-dock="zen" onclick="openZenOverlay()" title="25m Deep Focus + Sound">🍅 <span>Zen</span></button>
     </div>
   </div>
 
@@ -131,7 +134,7 @@
     <div class="cmd-card">
       <div class="cmd-input-wrap">
         <span style="font-size:15px;">⌘</span>
-        <input type="text" id="cmdInput" placeholder="Jump anywhere, launch RAG Lab / Mock Interview, search 1,512 tasks..." autocomplete="off" />
+        <input type="text" id="cmdInput" placeholder="Jump anywhere, launch Tensor Lab / AI Mock, search 1,512 tasks..." autocomplete="off" />
         <button class="btn btn-ghost btn-sm" id="btnCmdClose">Esc</button>
       </div>
       <div class="cmd-results" id="cmdResults"></div>

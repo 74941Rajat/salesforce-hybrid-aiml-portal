@@ -1,4 +1,4 @@
-/* CareerOS APEX — Prismatic Spatial OS, Trajectory Spline, Live RAG Simulator & Timed Mock Arena */
+/* CareerOS SINGULARITY — Holographic Spatial OS, 3D Fibonacci Core, Transformer/QLoRA Lab, Live RAG & Auto-Graded AI Mock */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
@@ -10,8 +10,14 @@ const state = {
   simHrs: 20,
   showCompletedToday: false,
   copilotMode: "plan",
+  copilotTraceOpen: false,
   copilotTimer: null,
   activeTrajIdx: null,
+  sphereRaf: null,
+  sphereRot: { x: 0.35, y: 0.4, drag: false, lx: 0, ly: 0 },
+  waveRaf: null,
+  micActive: false,
+  recognition: null,
   rmPhase: 1,
   rmWeek: 1,
   rmDay: "ALL",
@@ -26,12 +32,21 @@ const state = {
   ragStep: 4,
   ragRunning: false,
   ragTimer: null,
+  attnPromptIdx: 0,
+  attnHeadIdx: 0,
+  attnTemp: 0.9,
+  attnHover: null,
+  loraSizeB: 8,
+  loraMode: "qlora",
+  loraRank: 16,
   practiceTab: "dsa",
   cardCat: "ALL",
   cardIdx: 0,
   cardFlipped: false,
   mockCat: "ALL",
   mockIdx: 0,
+  mockDraft: "",
+  mockGrade: null,
   mockShowRubric: false,
   mockSecLeft: 900,
   mockRunning: false,
@@ -146,6 +161,66 @@ const RAG_MODES = {
   },
 };
 
+const ATTN_SCENARIOS = [
+  {
+    name: "CRM Root-Cause Prompt",
+    tokens: ["Case", "#402", "failed", "due", "to", "Apex", "lock"],
+    heads: [
+      { name: "H1 · Causal Link", scores: [
+        [2.6,1.1,0.4,0.2,0.1,0.3,0.4],
+        [2.2,2.8,0.6,0.2,0.1,0.4,0.5],
+        [1.4,0.8,2.1,1.6,0.4,1.9,2.7],
+        [0.4,0.3,1.8,2.4,1.2,1.1,1.3],
+        [0.3,0.2,0.9,1.7,2.1,1.5,1.2],
+        [0.5,0.4,1.2,0.5,0.3,3.1,2.8],
+        [0.8,0.6,2.4,0.9,0.4,2.6,3.2],
+      ]},
+      { name: "H2 · CRM Entity Link", scores: [
+        [3.1,2.7,0.5,0.2,0.1,1.8,1.1],
+        [2.9,3.2,0.4,0.2,0.1,1.4,0.9],
+        [1.1,1.0,2.5,0.8,0.3,1.6,1.8],
+        [0.5,0.4,1.4,2.2,0.9,0.7,0.8],
+        [0.4,0.3,0.8,1.3,2.0,1.2,1.1],
+        [1.9,1.3,0.9,0.3,0.2,3.0,1.7],
+        [1.4,1.1,2.1,0.6,0.2,2.2,2.9],
+      ]},
+      { name: "H3 · Next-Token Decode", scores: [
+        [2.9,0.0,0.0,0.0,0.0,0.0,0.0],
+        [2.1,2.7,0.0,0.0,0.0,0.0,0.0],
+        [1.5,1.9,2.4,0.0,0.0,0.0,0.0],
+        [0.4,0.5,2.5,2.1,0.0,0.0,0.0],
+        [0.2,0.3,1.2,2.4,2.0,0.0,0.0],
+        [1.4,0.8,1.8,0.9,1.1,2.8,0.0],
+        [1.1,0.7,2.6,1.1,0.6,2.9,3.0],
+      ], causalMask: true },
+    ],
+  },
+  {
+    name: "LoRA Adapter Math",
+    tokens: ["QLoRA", "freezes", "W0", "and", "trains", "B", "x A"],
+    heads: [
+      { name: "H1 · Structural Map", scores: [
+        [2.9,1.8,2.1,0.4,1.6,2.2,2.1],
+        [2.2,2.6,2.8,0.4,0.7,0.5,0.5],
+        [2.1,2.6,3.1,0.5,0.9,1.8,1.7],
+        [0.5,1.1,0.8,2.2,1.3,0.6,0.6],
+        [1.5,0.9,0.8,0.6,2.5,2.7,2.6],
+        [1.9,0.5,1.7,0.3,2.2,2.9,2.8],
+        [1.8,0.5,1.6,0.3,2.1,2.8,3.0],
+      ]},
+      { name: "H2 · Parameter Freezing", scores: [
+        [3.1,2.4,2.2,0.3,1.1,1.0,1.0],
+        [2.5,2.8,3.0,0.3,0.5,0.4,0.4],
+        [2.3,2.9,3.2,0.4,0.7,1.4,1.3],
+        [0.4,1.2,1.1,2.0,1.5,0.5,0.5],
+        [1.6,0.6,0.9,0.4,2.6,2.5,2.5],
+        [1.4,0.4,2.1,0.2,1.9,3.1,2.4],
+        [1.4,0.4,2.0,0.2,1.9,2.5,3.1],
+      ]},
+    ],
+  },
+];
+
 const MOCK_QUESTIONS = [
   {
     id: "mq1",
@@ -156,6 +231,13 @@ const MOCK_QUESTIONS = [
       "Enforce sharing metadata (`OwnerId`, `RoleHierarchy`, `AccountShare`/`ManualShare`) as a MANDATORY pre-filter inside pgvector/Qdrant BEFORE vector similarity — never post-filter top-K.",
       "Build a permission-sync CDC webhook/Batch Apex delta job so revoked Case/Account shares invalidate vector ACLs within seconds.",
       "Write an automated red-team adversarial eval set testing cross-role queries with expected metric: `0% Unauthorized Chunk Leakage`.",
+    ],
+    signals: [
+      { label: "Pre-Filter Before Similarity", keys: ["pre-filter", "prefilter", "before vector", "before retrieval", "acl filter", "metadata filter"] },
+      { label: "Salesforce Sharing ACLs", keys: ["ownerid", "accountshare", "sharing", "rolehierarchy", "role", "owd", "rbac"] },
+      { label: "Vector DB (Qdrant/pgvector)", keys: ["qdrant", "pgvector", "pinecone", "vector"] },
+      { label: "CDC / Permission Sync", keys: ["cdc", "sync", "webhook", "batch", "revoke", "invalidate"] },
+      { label: "Red-Team Leakage Eval", keys: ["eval", "red-team", "red team", "0%", "leakage", "test"] },
     ],
   },
   {
@@ -168,6 +250,13 @@ const MOCK_QUESTIONS = [
       "Grounding: enforce structured citation spans + explicit 'Insufficient Evidence' abstention when reranker score < threshold.",
       "Cost & Latency: Redis semantic cache for FAQ hits + cascaded model router (small classifier/fast model for triage -> frontier model only for multi-doc synthesis).",
     ],
+    signals: [
+      { label: "Hybrid Search (BM25 + RRF)", keys: ["bm25", "hybrid", "rrf", "lexical"] },
+      { label: "Cross-Encoder Reranker", keys: ["rerank", "cross-encoder", "cross encoder", "bge", "recall@5", "recall"] },
+      { label: "Citation & Abstention", keys: ["citation", "ground", "abstain", "abstention", "threshold", "faithfulness"] },
+      { label: "Semantic Cache", keys: ["cache", "redis", "semantic cache"] },
+      { label: "Model Routing / Cost", keys: ["router", "routing", "small model", "haiku", "flash", "cost", "latency"] },
+    ],
   },
   {
     id: "mq3",
@@ -178,6 +267,12 @@ const MOCK_QUESTIONS = [
       "Target / Temporal Data Leakage: post-conversion CRM fields (`CloseDate`, `ContractSignedAt`, `OnboardingOwner`) or global scaler/imputer fit BEFORE `train_test_split`.",
       "Class imbalance illusion: if lead conversion is 4%, ROC-AUC masks false positives; evaluate PR-AUC, Brier Score (probability calibration), and Lift@Top-Decile.",
       "Fix with strict time-based train/val/test split, Sklearn Pipeline inside CV folds, and PSI feature drift monitoring in production.",
+    ],
+    signals: [
+      { label: "Data / Temporal Leakage", keys: ["leak", "leakage", "post-conversion", "future", "closedate", "target"] },
+      { label: "Time-Based Split", keys: ["time", "temporal", "split", "cutoff", "pipeline", "cv"] },
+      { label: "Imbalance & PR-AUC", keys: ["pr-auc", "precision", "recall", "imbalance", "brier", "calibrat"] },
+      { label: "Production Drift (PSI)", keys: ["drift", "psi", "distribution", "shift", "monitor"] },
     ],
   },
   {
@@ -190,6 +285,12 @@ const MOCK_QUESTIONS = [
       "RAG whenever knowledge changes hourly/daily (CRM Cases, Knowledge updates, auditability, row-level sharing permissions).",
       "LoRA / QLoRA when shifting strict domain style, proprietary JSON dialects, or distilling a frontier prompt into a cheap 8B classifier at high QPS.",
     ],
+    signals: [
+      { label: "Prompt / Structured Baseline", keys: ["prompt", "pydantic", "structured", "baseline"] },
+      { label: "RAG for Fresh/RBAC Data", keys: ["rag", "fresh", "changing", "citation", "permission", "sharing", "kb"] },
+      { label: "LoRA for Style/Distill/Cost", keys: ["lora", "qlora", "style", "format", "distill", "fine-tun", "8b"] },
+      { label: "Latency / Cost Tradeoff", keys: ["latency", "cost", "qps", "trade"] },
+    ],
   },
   {
     id: "mq5",
@@ -201,6 +302,12 @@ const MOCK_QUESTIONS = [
       "Quote a researched Total Compensation range (`Base + Annual/Joining Bonus + 4-Yr RSU/ESOP`), referencing Levels.fyi / peer GCC benchmarks.",
       "Align 2–4 final interview loops into the same 10-day window so competing written offers do the heavy negotiation lifting.",
     ],
+    signals: [
+      { label: "Refuse Historical Anchoring", keys: ["never", "current ctc", "anchor", "don't share", "avoid", "first"] },
+      { label: "Market Scope & Total Comp", keys: ["scope", "total comp", "tc", "rsu", "esop", "bonus", "base"] },
+      { label: "Levels.fyi / Band Research", keys: ["levels", "market", "band", "range", "gcc"] },
+      { label: "Batch Competing Offers", keys: ["competing", "multiple", "offer", "overlap", "window", "leverage"] },
+    ],
   },
   {
     id: "mq6",
@@ -211,6 +318,12 @@ const MOCK_QUESTIONS = [
       "LoRA freezes pretrained `W_0 (d × k)` and trains low-rank adapters `ΔW = B·A` where `r << min(d,k)`, cutting optimizer states & trainable params by >98%.",
       "KV-Cache stores prior Key/Value projection tensors during autoregressive decoding so generation drops from O(n^2) recomputation to O(n) per token step.",
       "VRAM trade-off: KV-cache scales linearly with `batch_size × seq_len × n_layers`; solve with GQA (Grouped-Query Attention) + PagedAttention (vLLM).",
+    ],
+    signals: [
+      { label: "Low-Rank B*A + Frozen W0", keys: ["freeze", "frozen", "low-rank", "low rank", "b*a", "b·a", "adapter", "rank"] },
+      { label: "Optimizer State VRAM Cut", keys: ["optimizer", "adam", "vram", "memory", "params"] },
+      { label: "KV-Cache Avoids Recompute", keys: ["kv", "kv-cache", "key", "value", "decode", "o(n)"] },
+      { label: "GQA / PagedAttention (vLLM)", keys: ["gqa", "pagedattention", "vllm", "batch", "seq"] },
     ],
   },
 ];
@@ -286,12 +399,14 @@ async function boot() {
   }
   if (!state.db.flashcards_mastered) state.db.flashcards_mastered = {};
   if (!Array.isArray(state.db.mock_history)) state.db.mock_history = [];
+  if (!state.db.settings.accent) state.db.settings.accent = "prism";
   const firstOpen = state.db.tasks.find((t) => !t.done) || state.db.tasks[0];
   state.snapWeek = firstOpen ? firstOpen.week : 1;
   state.rmWeek = state.snapWeek;
   state.rmPhase = firstOpen ? firstOpen.phase : 1;
   state.simHrs = Number(state.db.settings.weekly_hrs_target || 20);
   applyTheme(state.db.settings.theme || "light", false);
+  applyAccent(state.db.settings.accent || "prism", false);
   initNeuralCanvas();
   refreshAll();
 }
@@ -303,6 +418,14 @@ function applyTheme(t, save = false) {
   if (save) { state.db.settings.theme = t; persist(); }
 }
 
+function applyAccent(acc, save = false) {
+  document.documentElement.setAttribute("data-accent", acc);
+  const labels = { prism: "💠 Prism", emerald: "🛸 Emerald", crimson: "🔮 Nebula" };
+  const b = document.getElementById("btnAccent");
+  if (b) b.textContent = labels[acc] || "💠 Prism";
+  if (save) { state.db.settings.accent = acc; persist(); }
+}
+
 function initNeuralCanvas() {
   const canvas = document.getElementById("neuralCanvas");
   if (!canvas || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -312,20 +435,20 @@ function initNeuralCanvas() {
   resize(); window.addEventListener("resize", resize);
   window.addEventListener("pointermove", (e) => {
     mouse.x = e.clientX; mouse.y = e.clientY;
-    const card = e.target.closest(".surface-card, .metric-pill");
+    const card = e.target.closest(".surface-card, .mission-node, .telemetry-chip");
     if (card) { const r = card.getBoundingClientRect(); card.style.setProperty("--mx", `${e.clientX - r.left}px`); card.style.setProperty("--my", `${e.clientY - r.top}px`); }
   });
   const nodes = Array.from({ length: 30 }, () => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.44, vy: (Math.random() - 0.5) * 0.44, r: 1.5 + Math.random() * 1.7 }));
   function frame() {
     if (!document.hidden) {
       ctx.clearRect(0, 0, w, h);
-      const rgb = getComputedStyle(document.documentElement).getPropertyValue("--neural-color").trim() || "79, 70, 229";
+      const rgb = getComputedStyle(document.documentElement).getPropertyValue("--neural-color").trim() || "67, 56, 202";
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i]; a.x += a.vx; a.y += a.vy;
         if (a.x < 0 || a.x > w) a.vx *= -1; if (a.y < 0 || a.y > h) a.vy *= -1;
         const dm = Math.hypot(a.x - mouse.x, a.y - mouse.y);
         if (dm < 155) { a.x += (mouse.x - a.x) * 0.009; a.y += (mouse.y - a.y) * 0.009; }
-        ctx.fillStyle = `rgba(${rgb}, 0.45)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(${rgb}, 0.46)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
         for (let j = i + 1; j < nodes.length; j++) {
           const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
           if (d < 145) { ctx.strokeStyle = `rgba(${rgb}, ${((1 - d / 145) * 0.25).toFixed(3)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
@@ -335,6 +458,69 @@ function initNeuralCanvas() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+// Interactive 3D Fibonacci Point-Cloud Neural Core
+function startHoloSphere() {
+  if (state.sphereRaf) { cancelAnimationFrame(state.sphereRaf); state.sphereRaf = null; }
+  const canvas = document.getElementById("holoSphere");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2, rad = 52;
+  const N = 64, golden = Math.PI * (3 - Math.sqrt(5));
+  const pts = Array.from({ length: N }, (_, i) => {
+    const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), theta = golden * i;
+    return { x: Math.cos(theta) * r, y, z: Math.sin(theta) * r, i };
+  });
+
+  canvas.onpointerdown = (e) => { state.sphereRot.drag = true; state.sphereRot.lx = e.clientX; state.sphereRot.ly = e.clientY; canvas.setPointerCapture?.(e.pointerId); };
+  canvas.onpointerup = () => { state.sphereRot.drag = false; };
+  canvas.onpointermove = (e) => {
+    if (!state.sphereRot.drag) return;
+    state.sphereRot.y += (e.clientX - state.sphereRot.lx) * 0.012;
+    state.sphereRot.x += (e.clientY - state.sphereRot.ly) * 0.012;
+    state.sphereRot.lx = e.clientX; state.sphereRot.ly = e.clientY;
+  };
+
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function draw() {
+    if (!document.getElementById("holoSphere")) { state.sphereRaf = null; return; }
+    if (!state.sphereRot.drag && !reduce) { state.sphereRot.y += 0.009; state.sphereRot.x += 0.003; }
+    ctx.clearRect(0, 0, W, H);
+    const sx = Math.sin(state.sphereRot.x), cxR = Math.cos(state.sphereRot.x);
+    const sy = Math.sin(state.sphereRot.y), cyR = Math.cos(state.sphereRot.y);
+
+    // Outer orbital ring
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.25)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, rad + 12, 0, Math.PI * 2); ctx.stroke();
+
+    const projected = pts.map((p) => {
+      const x1 = p.x * cyR - p.z * sy;
+      const z1 = p.x * sy + p.z * cyR;
+      const y2 = p.y * cxR - z1 * sx;
+      const z2 = p.y * sx + z1 * cxR;
+      const scale = 2.4 / (2.4 - z2 * 0.65);
+      return { px: cx + x1 * rad * scale, py: cy + y2 * rad * scale, z: z2, s: scale };
+    }).sort((a, b) => a.z - b.z);
+
+    for (let i = 0; i < projected.length; i++) {
+      const a = projected[i];
+      for (let j = i + 1; j < projected.length; j++) {
+        const b = projected[j], d = Math.hypot(a.px - b.px, a.py - b.py);
+        if (d < 28 && a.z > -0.35 && b.z > -0.35) {
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.24 * (1 - d / 28)).toFixed(3)})`;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.moveTo(a.px, a.py); ctx.lineTo(b.px, b.py); ctx.stroke();
+        }
+      }
+      const alpha = Math.max(0.2, Math.min(0.95, (a.z + 1.1) / 2.0));
+      ctx.fillStyle = a.z > 0.35 ? `rgba(45, 212, 191, ${alpha.toFixed(2)})` : `rgba(192, 132, 252, ${alpha.toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(a.px, a.py, 1.3 + (a.s - 0.85) * 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    if (!reduce) state.sphereRaf = requestAnimationFrame(draw);
+  }
+  draw();
 }
 
 function stopAudioNodes() { state.audioNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (_) {} }); state.audioNodes = []; }
@@ -414,6 +600,13 @@ function computeStats() {
   };
 }
 
+function updateDockHighlights() {
+  let key = state.activeView;
+  if (state.activeView === "prove") key = state.proveTab === "tensor" ? "tensor" : "rag";
+  if (state.activeView === "practice") key = state.practiceTab === "cards" ? "cards" : "mock";
+  document.querySelectorAll(".dock-btn").forEach((b) => b.classList.toggle("active", b.dataset.dock === key));
+}
+
 function refreshAll() {
   const st = computeStats();
   const sPct = document.getElementById("sidePct"); if (sPct) sPct.textContent = `${st.pct}%`;
@@ -426,6 +619,7 @@ function refreshAll() {
   const nWk = document.getElementById("navWeekChip"); if (nWk) nWk.textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
   const ov = document.getElementById("badgeOverdue");
   if (ov) { if (st.overdue > 0) { ov.textContent = st.overdue; ov.classList.remove("hidden"); } else ov.classList.add("hidden"); }
+  updateDockHighlights();
   renderTimerBanner();
   renderActiveView();
 }
@@ -435,7 +629,7 @@ function renderTimerBanner() {
   if (!banner) return;
   if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
   const at = state.db.active_timer;
-  if (!at) { banner.classList.add("hidden"); document.title = "CareerOS APEX — AI Engineering Spatial OS"; if (state.zenOpen) closeZenOverlay(); return; }
+  if (!at) { banner.classList.add("hidden"); document.title = "CareerOS SINGULARITY — AI Engineering Spatial OS"; if (state.zenOpen) closeZenOverlay(); return; }
   const task = state.db.tasks.find((t) => t.id === at.task_id);
   if (!task) { banner.classList.add("hidden"); return; }
   banner.classList.remove("hidden");
@@ -447,7 +641,7 @@ function renderTimerBanner() {
     const display = targetSec > 0 ? Math.max(0, targetSec - elapsed) : elapsed;
     const h = String(Math.floor(display / 3600)).padStart(2, "0"), m = String(Math.floor((display % 3600) / 60)).padStart(2, "0"), s = String(display % 60).padStart(2, "0");
     const str = `${h}:${m}:${s}`;
-    document.getElementById("timerClock").textContent = str; document.title = `[⏱ ${m}:${s}] CareerOS APEX`;
+    document.getElementById("timerClock").textContent = str; document.title = `[⏱ ${m}:${s}] CareerOS`;
     const zc = document.getElementById("zenClock"); if (zc) zc.textContent = str;
     const zarc = document.getElementById("zenRingArc");
     if (zarc) { const circ = 2 * Math.PI * 56, frac = targetSec > 0 ? Math.min(1, elapsed / targetSec) : ((elapsed % 3600) / 3600); zarc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2))); }
@@ -495,10 +689,13 @@ function closeZenOverlay() { state.zenOpen = false; document.getElementById("zen
 function switchView(v) {
   if (state.copilotTimer) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
   if (state.ragTimer) { clearInterval(state.ragTimer); state.ragTimer = null; state.ragRunning = false; }
+  if (state.sphereRaf) { cancelAnimationFrame(state.sphereRaf); state.sphereRaf = null; }
+  if (state.waveRaf) { cancelAnimationFrame(state.waveRaf); state.waveRaf = null; }
   if (v !== "practice" && state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false; }
   state.activeView = v;
   document.querySelectorAll(".nav-pill").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${v}`));
+  updateDockHighlights();
   renderActiveView();
 }
 
@@ -512,14 +709,16 @@ function renderActiveView() {
   else if (v === "career") renderCareer();
 }
 
-// Co-Pilot Live Streaming Mentor Terminal + Copyable Python Snippet
+// =========================================================================
+// CO-PILOT TERMINAL + SINGLE-PASS PYTHON SYNTAX HIGHLIGHTER + DRY RUN TRACE
+// =========================================================================
 function getCopilotRawText(mode) {
   const st = computeStats(), t = st.nextTask;
   const map = {
     plan: `> Analyzing Week ${String(st.currentWeek).padStart(2,"0")} telemetry... [${st.done}/${st.total} done · Pace ${st.pace}h/wk]\n• Priority Block: ${t ? t.topic : "Phase Exit Test"} (${Number(t?.planned_hrs || 1).toFixed(2)}h)\n• Proof Gate Rule: Do not skim—verify "${t ? t.done_when : "Exit criteria"}" in code.\n• Market Edge: Push weekly learnings to GitHub + 1 short LinkedIn insight.`,
-    apex: `from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass LeadDto:\n    id: str\n    amount: float\n\ndef high_value_leads(rows: list[LeadDto], min_amt: float = 50000.0):\n    # Python generator/comprehension replaces SOQL + Apex loops cleanly\n    return {r.id: r for r in rows if r.amount >= min_amt}`,
+    apex: `from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass LeadDto:\n    id: str\n    amount: float\n\ndef high_value_leads(rows: list[LeadDto], min_amt: float = 50000.0):\n    # O(n) dict comprehension replaces SOQL + Apex loops cleanly\n    return {r.id: r for r in rows if r.amount >= min_amt}`,
     mock: `> Hiring Bar Check (Phase ${st.currentPhase} / Target ₹42–70 LPA):\nQ: "Why would a company hire a 3-YOE Salesforce Dev as an AI Engineer?"\n→ Answer: Most AI candidates fail on CRM permissions, sharing rules & dirty enterprise schemas. Pair that domain instinct with eval-backed Hybrid RAG + latency numbers.`,
-    audit: `> ₹42–70L Readiness Diagnostic:\n• Projects Shipped: ${st.prjDone}/4 (Need measured numbers: Recall@5 / Hallucination %)\n• DSA Target: ${st.lcSolved}/150–200 (${st.overdue > 0 ? st.overdue + " overdue!" : "0 overdue ✓"})\n• SysDesign Mocked: ${st.sdDone}/18 | Mocks Logged: ${st.mockCount} | Brand Posts: ${state.db.marketing_weekly.posts || 0}`,
+    audit: `> ₹42–70L Readiness Diagnostic:\n• Projects Shipped: ${st.prjDone}/4 (Need measured numbers: Recall@5 / Hallucination %)\n• DSA Target: ${st.lcSolved}/150–200 (${st.overdue > 0 ? st.overdue + " overdue!" : "0 overdue ✓"})\n• SysDesign Mocked: ${st.sdDone}/18 | AI Mocks: ${st.mockCount} | Posts: ${state.db.marketing_weekly.posts || 0}`,
   };
   return map[mode] || map.plan;
 }
@@ -542,8 +741,23 @@ function highlightPythonHTML(code) {
 }
 
 function copyCopilotSnippet() {
-  const txt = getCopilotRawText(state.copilotMode);
-  navigator.clipboard.writeText(txt).then(() => toast("📋 Copied Co-Pilot output!"));
+  navigator.clipboard.writeText(getCopilotRawText(state.copilotMode)).then(() => toast("📋 Copied Co-Pilot output!"));
+}
+
+function toggleCopilotTrace() {
+  state.copilotTraceOpen = !state.copilotTraceOpen;
+  const box = document.getElementById("copilotTraceOut");
+  if (!box) return;
+  if (!state.copilotTraceOpen) { box.classList.add("hidden"); return; }
+  const st = computeStats();
+  const traceMap = {
+    plan: `[DRY-RUN TELEMETRY]\n> Remaining W${st.currentWeek}: ${st.wkTotal - st.wkDone} blocks (~${Math.max(0, state.db.tasks.filter(t=>t.week===st.currentWeek&&!t.done).reduce((a,b)=>a+b.planned_hrs,0)).toFixed(2)}h)\n> Predicted Daily Streak Gain: ${st.streak}d -> ${st.streak+1}d (+75 XP today)`,
+    apex: `[SANDBOX TRACE · high_value_leads(rows=10,000, min_amt=50000)]\n  step 1: LeadDto(id='00Q_A9', amount=85000.0) -> KEEP\n  step 2: LeadDto(id='00Q_B2', amount=12000.0) -> SKIP\n  step 3: Returned dict[3,412 leads] in 0.84 ms | RAM: O(k) frozen slots ✓`,
+    mock: `[SIGNAL BENCHMARK]\n> Core Pillars: [RBAC Sharing ACL ✓] + [BM25/Cross-Encoder ✓] + [P95 + $/1k ✓]\n> Launch full interactive AI Grader in Practice -> AI Mock!`,
+    audit: `[GAP DETECTOR · Phase ${st.currentPhase}]\n> Top Leverage Action: ${st.prjDone === 0 ? "Ship HP-1 Lead Scoring with SHAP + leakage check" : "Push PR & SysDesign Mocks"}`,
+  };
+  box.textContent = traceMap[state.copilotMode] || traceMap.plan;
+  box.classList.remove("hidden");
 }
 
 function streamCopilot(mode, instant = false) {
@@ -554,6 +768,7 @@ function streamCopilot(mode, instant = false) {
   if (!el) return;
   document.querySelectorAll(".term-chip").forEach((b) => b.classList.toggle("active", b.dataset.cmode === mode));
   const formatBody = (txt) => mode === "apex" ? highlightPythonHTML(txt) : esc(txt);
+  if (state.copilotTraceOpen) { state.copilotTraceOpen = false; toggleCopilotTrace(); }
   if (instant) { el.innerHTML = `${formatBody(msg)}<span class="term-cursor"></span>`; return; }
   let idx = 0;
   el.innerHTML = `<span class="term-cursor"></span>`;
@@ -566,29 +781,9 @@ function streamCopilot(mode, instant = false) {
   }, 15);
 }
 
-// Micro-SVGs & Dual-Ring Orbital HUD Gauge
-function renderDualRingHUD(outerPct, innerPct, weekNum, xpRank) {
-  const rOut = 54, cOut = 2 * Math.PI * rOut, oOff = cOut * (1 - Math.max(0, Math.min(100, outerPct)) / 100);
-  const rIn = 39, cIn = 2 * Math.PI * rIn, iOff = cIn * (1 - Math.max(0, Math.min(100, innerPct)) / 100);
-  return `
-    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;background:rgba(15,23,42,0.28);border:1px solid rgba(255,255,255,0.22);border-radius:18px;padding:12px 14px;backdrop-filter:blur(10px);">
-      <svg width="136" height="136" viewBox="0 0 136 136" style="display:block;">
-        <defs>
-          <linearGradient id="hudGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#34d399"/></linearGradient>
-        </defs>
-        <circle cx="68" cy="68" r="${rOut}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="8" />
-        <circle cx="68" cy="68" r="${rOut}" fill="none" stroke="url(#hudGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${cOut.toFixed(1)}" stroke-dashoffset="${oOff.toFixed(1)}" transform="rotate(-90 68 68)" />
-        <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="6.5" />
-        <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="#f59e0b" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${cIn.toFixed(1)}" stroke-dashoffset="${iOff.toFixed(1)}" transform="rotate(-90 68 68)" />
-        <text x="68" y="65" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" font-weight="800" fill="#ffffff">${innerPct}%</text>
-        <text x="68" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" fill="#bae6fd">W${String(weekNum).padStart(2,"0")} · ALL ${outerPct}%</text>
-      </svg>
-      <div class="mono" style="font-size:10.5px;font-weight:700;color:#e0f2fe;letter-spacing:0.04em;">${esc(xpRank)}</div>
-    </div>
-  `;
-}
-
-// Interactive Salary & Skill Trajectory Bezier Area Curve
+// =========================================================================
+// SVG TRAJECTORY SPLINE & MICRO VISUALS
+// =========================================================================
 function selectTrajectoryPoint(idx) {
   state.activeTrajIdx = idx;
   const pt = TRAJECTORY_POINTS[idx];
@@ -624,9 +819,7 @@ function renderTrajectorySVG(st, settings) {
         <span class="badge badge-blue mono">P${st.currentPhase} Active</span>
       </div>
       <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;overflow:visible;">
-        <defs>
-          <linearGradient id="trajGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)" stop-opacity="0.34"/><stop offset="100%" stop-color="var(--accent-cyan)" stop-opacity="0.02"/></linearGradient>
-        </defs>
+        <defs><linearGradient id="trajGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)" stop-opacity="0.34"/><stop offset="100%" stop-color="var(--accent-cyan)" stop-opacity="0.02"/></linearGradient></defs>
         ${[20, 42, 65].map((lpa) => {
           const y = pT + cH - ((lpa - 10) / 62) * cH;
           return `<line x1="${pL}" y1="${y.toFixed(1)}" x2="${w - pR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3,3" /><text x="${pL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--muted)">₹${lpa}L</text>`;
@@ -745,10 +938,12 @@ function updatePaceForecast(val) {
   const st = computeStats(), remHrs = Math.max(0, st.pHrs - st.aHrs), remWeeks = Math.max(1, Math.ceil(remHrs / hrs));
   const applyHrsRem = Math.max(0, state.db.tasks.filter((t) => t.week <= 47 && !t.done).reduce((a, b) => a + b.planned_hrs, 0));
   const applyWks = Math.max(1, Math.ceil(applyHrsRem / hrs));
-  const l = document.getElementById("simHrsVal"), f1 = document.getElementById("simApplyDate"), f2 = document.getElementById("simEndDate");
+  const targetDate = addDays(st.todayStr, remWeeks * 7);
+  const l = document.getElementById("simHrsVal"), f1 = document.getElementById("simApplyDate"), f2 = document.getElementById("simEndDate"), td = document.getElementById("ribReadyDate");
   if (l) l.textContent = `${hrs} hrs/wk`;
   if (f1) f1.textContent = `${addDays(st.todayStr, applyWks * 7)} (${applyWks}w)`;
-  if (f2) f2.textContent = `${addDays(st.todayStr, remWeeks * 7)} (${remWeeks}w)`;
+  if (f2) f2.textContent = `${targetDate} (${remWeeks}w)`;
+  if (td) td.textContent = targetDate;
 }
 
 function renderHeatmapHTML(st) {
@@ -773,7 +968,7 @@ function renderHeatmapHTML(st) {
 }
 
 // =========================================================================
-// VIEW 1: TODAY (DUAL-RING ORBITAL HUD + TRAJECTORY SPLINE + COPILOT + RADAR)
+// VIEW 1: TODAY (TELEMETRY RIBBON + 3D FIBONACCI CORE + MISSION TIMELINE)
 // =========================================================================
 function renderHub() {
   const st = computeStats();
@@ -781,6 +976,10 @@ function renderHub() {
   const sw = state.snapWeek || st.currentWeek, wm = weeks.find((w) => w.week === sw), currPhaseInfo = phases[String(st.currentPhase)];
   const weekTasks = tasks.filter((t) => t.week === st.currentWeek), openTasks = weekTasks.filter((t) => !t.done), doneTasks = weekTasks.filter((t) => t.done);
   const spot = openTasks[0] || st.nextTask, remainingOpen = openTasks.filter((t) => !spot || t.id !== spot.id);
+  const activeDayNum = spot ? spot.day_in_week : 1;
+  const dayBlocks = weekTasks.filter((t) => t.day_in_week === activeDayNum);
+  const dayOpenHrs = dayBlocks.filter((t) => !t.done).reduce((a, b) => a + b.planned_hrs, 0);
+  const finishClock = new Date(Date.now() + dayOpenHrs * 3600000).toTimeString().slice(0, 5);
 
   document.getElementById("view-hub").innerHTML = `
     <div class="page-head stagger" style="--i:0;">
@@ -789,9 +988,16 @@ function renderHub() {
         <p class="page-lead">${esc(currPhaseInfo.name)} · Deliverable: ${esc(weeks.find(w=>w.week===st.currentWeek)?.deliverable || "")}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-outline btn-sm" onclick="state.proveTab='rag';switchView('prove')">🔬 Live RAG Lab →</button>
-        <button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">🎙 15m Mock →</button>
+        <button class="btn btn-outline btn-sm" onclick="state.proveTab='tensor';switchView('prove')">🧠 Attention &amp; LoRA Lab →</button>
+        <button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">🎙 AI Grader Mock →</button>
       </div>
+    </div>
+
+    <div class="telemetry-ribbon stagger" style="--i:0;">
+      <div class="telemetry-chip"><div><div class="mini-label">₹42–70L Horizon</div><div class="mini-val mono" id="ribReadyDate" style="font-size:16px;">...</div></div><span class="badge badge-blue mono">${state.simHrs}h/wk</span></div>
+      <div class="telemetry-chip"><div><div class="mini-label">Today's Blocks ETA</div><div class="mini-val mono" style="font-size:16px;">${dayOpenHrs > 0 ? finishClock : "Done ✓"}</div></div><span class="badge badge-green mono">${dayOpenHrs.toFixed(1)}h left</span></div>
+      <div class="telemetry-chip"><div><div class="mini-label">Proof &amp; Eval Depth</div><div class="mini-val mono" style="font-size:16px;">${st.prjDone}/4 · ${st.mockCount} Mocks</div></div><span class="badge badge-amber mono">${st.lcSolved} DSA</span></div>
+      <div class="telemetry-chip"><div><div class="mini-label">Active Streak</div><div class="mini-val mono" style="font-size:16px;">🔥 ${st.streak}d (Best ${st.bestStreak}d)</div></div><span class="badge badge-blue mono">${st.pace}h pace</span></div>
     </div>
 
     <div class="split-today">
@@ -799,13 +1005,23 @@ function renderHub() {
         ${spot ? `
           <div class="border-beam stagger" style="--i:1;">
             <div class="spotlight-card">
+              <div class="hud-scanline" aria-hidden="true"></div>
               <div class="spot-head-grid">
                 <div style="min-width:0;">
                   <div class="spot-top"><span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span><span class="badge" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.26);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span></div>
                   <h2 class="spot-title">${esc(spot.topic)}</h2>
                   <p class="spot-desc">${esc(spot.description)}</p>
                 </div>
-                ${renderDualRingHUD(st.pct, st.wkPct, st.currentWeek, st.rank)}
+                <div class="holo-core-box" title="Interactive 3D Fibonacci Core — drag to rotate">
+                  <div class="holo-sphere-wrap">
+                    <canvas id="holoSphere" width="148" height="148"></canvas>
+                    <div class="holo-core-hud">
+                      <span class="mono" style="font-size:19px;font-weight:800;color:#fff;">${st.wkPct}%</span>
+                      <span class="mono" style="font-size:9px;font-weight:700;color:#7dd3fc;">W${String(st.currentWeek).padStart(2,"0")} · ALL ${st.pct}%</span>
+                    </div>
+                  </div>
+                  <div class="mono" style="font-size:10px;font-weight:700;color:#e0f2fe;">${esc(st.rank)} · Drag 3D Core</div>
+                </div>
               </div>
               <div class="spot-verify"><strong>Done when:</strong> ${esc(spot.done_when)}</div>
               <div class="spot-actions">
@@ -819,12 +1035,33 @@ function renderHub() {
           </div>
         ` : ""}
 
+        <div class="section-bar" style="margin-bottom:8px;"><h3 class="section-title">${esc(DAY_NAMES[activeDayNum - 1])} Execution Pipeline</h3><span class="small muted mono">${dayBlocks.filter(x=>x.done).length}/${dayBlocks.length} blocks complete</span></div>
+        <div class="mission-strip stagger" style="--i:1;">
+          ${dayBlocks.map((b, i) => {
+            const isNext = spot && b.id === spot.id;
+            return `
+              <div class="mission-node ${b.done?"is-done":isNext?"is-active":""}" onclick="openTaskDrawer(${b.id})">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <span class="mono small" style="font-weight:800;color:${b.done?"var(--emerald)":isNext?"var(--primary)":"var(--muted)"};">${b.done?"✓ DONE":isNext?"▶ ACTIVE":"⏳ BLOCK 0"+(i+1)}</span>
+                  <span class="badge mono">${Number(b.planned_hrs).toFixed(1)}h</span>
+                </div>
+                <div style="font-size:13px;font-weight:700;line-height:1.3;">${esc(b.topic)}</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;"><span class="badge">${esc(b.category)}</span>${!b.done?`<button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" onclick="event.stopPropagation();startTaskTimer(${b.id})">▶ Go</button>`:""}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
         <div class="copilot-terminal stagger" style="--i:2;">
           <div class="term-head">
-            <div class="term-dots"><span class="tdot" style="background:#ef4444;"></span><span class="tdot" style="background:#f59e0b;"></span><span class="tdot" style="background:#10b981;"></span><span>&gt;_ CareerCopilot AI Mentor</span></div>
-            <div style="display:flex;align-items:center;gap:8px;"><span class="small" style="color:#94a3b8;">P${st.currentPhase} · W${String(st.currentWeek).padStart(2,"0")}</span><button class="btn btn-glass btn-sm" onclick="copyCopilotSnippet()">📋 Copy</button></div>
+            <div class="term-dots"><span class="tdot" style="background:#ef4444;"></span><span class="tdot" style="background:#f59e0b;"></span><span class="tdot" style="background:#10b981;"></span><span>&gt;_ CareerCopilot Code &amp; Trace Workbench</span></div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="btn btn-glass btn-sm" onclick="toggleCopilotTrace()">⚡ Run Trace</button>
+              <button class="btn btn-glass btn-sm" onclick="copyCopilotSnippet()">📋 Copy</button>
+            </div>
           </div>
           <div class="term-output" id="copilotOut"></div>
+          <div class="term-output hidden" id="copilotTraceOut" style="margin-top:8px;border-color:rgba(45,212,191,0.35);color:#6ee7b7;min-height:46px;"></div>
           <div class="term-prompts">
             <button class="term-chip" data-cmode="plan" onclick="streamCopilot('plan')">⚡ Daily Battle Plan</button>
             <button class="term-chip" data-cmode="apex" onclick="streamCopilot('apex')">🔁 Apex → Python Diff</button>
@@ -869,10 +1106,10 @@ function renderHub() {
         </div>
 
         <div class="surface-card stagger" style="--i:4;">
-          <h3 class="section-title" style="margin-bottom:8px;">Quick Launchpad</h3>
+          <h3 class="section-title" style="margin-bottom:8px;">AI Workbench Quick Launch</h3>
+          <div class="pulse-item"><span>Attention &amp; QLoRA Lab</span><button class="btn btn-outline btn-sm" onclick="state.proveTab='tensor';switchView('prove')">Explore →</button></div>
           <div class="pulse-item"><span>Live RAG &amp; Eval Lab</span><button class="btn btn-outline btn-sm" onclick="state.proveTab='rag';switchView('prove')">Simulate →</button></div>
-          <div class="pulse-item"><span>15-Min Timed Mock</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">${st.mockCount} Logged →</button></div>
-          <div class="pulse-item"><span>3D Recall Flashcards</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='cards';switchView('practice')">${st.fcDone}/${FLASHCARDS.length} →</button></div>
+          <div class="pulse-item"><span>Auto-Graded AI Mock</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">${st.mockCount} Logged →</button></div>
           <div class="pulse-item"><span>Compensation Ladder</span><span class="mono"><strong>₹${settings.floor_lpa}–30L</strong> → <strong>₹${settings.target_lpa}–${settings.stretch_lpa}L</strong></span></div>
         </div>
       </div>
@@ -880,11 +1117,19 @@ function renderHub() {
   `;
   updatePaceForecast(state.simHrs);
   streamCopilot(state.copilotMode, true);
+  startHoloSphere();
 }
 
 // =========================================================================
-// VIEW 2: ROADMAP (INTERACTIVE SKILL GRAPH + METRO RAIL + DND KANBAN)
+// VIEW 2: ROADMAP (72-WEEK GALAXY MATRIX + SKILL GRAPH + KANBAN)
 // =========================================================================
+function previewWeekMatrix(wNum) {
+  const wm = state.db.weeks.find((w) => w.week === wNum);
+  const wt = state.db.tasks.filter((t) => t.week === wNum), dn = wt.filter((t) => t.done).length;
+  const el = document.getElementById("wkPreviewLine");
+  if (el && wm) el.innerHTML = `<strong class="mono">W${String(wNum).padStart(2,"0")} (P${wm.phase})</strong> · ${esc(wm.theme)} · <span class="badge badge-blue mono">${dn}/${wt.length}</span>`;
+}
+
 function onKanbanDragStart(ev, id) { state.dragTaskId = id; ev.dataTransfer.effectAllowed = "move"; }
 function onKanbanDrop(ev, targetDayNum) {
   ev.preventDefault(); ev.currentTarget.classList.remove("drag-over");
@@ -922,12 +1167,27 @@ function renderRoadmap() {
 
   document.getElementById("view-roadmap").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
+      <div class="hud-scanline" aria-hidden="true"></div>
       <div style="min-width:0;flex:1;">
         <span class="spot-eyebrow">ROADMAP ARCHITECTURE · ${st.done} / ${st.total} COMPLETE</span>
         <h1 style="margin:4px 0;font-size:22px;color:#fff;">${esc(pObj.name)} (${esc(pObj.weeks)})</h1>
         <p style="margin:0;font-size:13px;color:#e2e8f0;">${esc(pObj.goal)}</p>
       </div>
       <div style="text-align:right;"><div class="small" style="color:#a5f3fc;">Phase Completion</div><strong class="mono" style="font-size:20px;">${pStat.d}/${pStat.t} (${pPct}%)</strong></div>
+    </div>
+
+    <div class="surface-card stagger" style="--i:0;margin-bottom:16px;">
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><h3 class="section-title">72-Week Holographic Mission Matrix</h3><div class="small muted" id="wkPreviewLine"><strong class="mono">W${String(state.rmWeek).padStart(2,"0")} (P${state.rmPhase})</strong> · ${esc(wm?.theme || "")}</div></div>
+        <span class="badge badge-blue mono">Hover or click any Week 01–72</span>
+      </div>
+      <div class="galaxy-matrix">
+        ${weeks.map((w) => {
+          const wt = tasks.filter((x) => x.week === w.week), wd = wt.filter((x) => x.done).length;
+          const cls = Number(state.rmWeek) === w.week ? "is-current" : wd === wt.length && wt.length > 0 ? "is-done" : wd > 0 ? "is-partial" : "";
+          return `<button class="wk-orb-cell ${cls}" onmouseenter="previewWeekMatrix(${w.week})" onclick="state.rmPhase=${w.phase};state.rmWeek=${w.week};state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';state.rmDay='ALL';renderRoadmap()">${String(w.week).padStart(2,"0")}</button>`;
+        }).join("")}
+      </div>
     </div>
 
     ${renderSkillGraphSVG(st)}
@@ -1015,20 +1275,16 @@ function renderRoadmap() {
 }
 
 // =========================================================================
-// VIEW 3: BUILD & PROVE (+ INTERACTIVE LIVE RAG & EVAL PIPELINE SIMULATOR)
+// VIEW 3: AI LABS (PROJECTS + LIVE RAG LAB + TRANSFORMER/QLORA LAB + GATES)
 // =========================================================================
 function runRagTrace() {
   if (state.ragTimer) { clearInterval(state.ragTimer); state.ragTimer = null; }
-  state.ragStep = 0;
-  state.ragRunning = true;
+  state.ragStep = 0; state.ragRunning = true;
   renderProve();
   state.ragTimer = setInterval(() => {
     state.ragStep += 1;
     if (state.ragStep >= 4) {
-      state.ragStep = 4;
-      state.ragRunning = false;
-      clearInterval(state.ragTimer);
-      state.ragTimer = null;
+      state.ragStep = 4; state.ragRunning = false; clearInterval(state.ragTimer); state.ragTimer = null;
       toast("✓ Pipeline trace & eval telemetry verified!");
     }
     if (state.activeView === "prove" && state.proveTab === "rag") renderProve();
@@ -1042,58 +1298,130 @@ function renderRagSimulatorHTML() {
   return `
     <div class="surface-card stagger" style="--i:1;margin-bottom:16px;">
       <div class="section-bar" style="margin-bottom:12px;">
-        <div>
-          <span class="badge badge-blue mono">INTERACTIVE CRM RAG &amp; EVAL LAB</span>
-          <h2 style="margin:6px 0 4px;font-size:18px;">Permission-Aware Retrieval &amp; Cost/Quality Simulator</h2>
-          <div class="small muted">Compare baseline vector RAG vs Hybrid + Salesforce ACL Sharing Filter + Cross-Encoder Reranking.</div>
-        </div>
+        <div><span class="badge badge-blue mono">INTERACTIVE CRM RAG &amp; EVAL LAB</span><h2 style="margin:6px 0 4px;font-size:18px;">Permission-Aware Retrieval &amp; Cost/Quality Simulator</h2><div class="small muted">Compare baseline vector RAG vs Hybrid + Salesforce ACL Sharing Filter + Cross-Encoder Reranking.</div></div>
         <button class="btn btn-primary" onclick="runRagTrace()" ${state.ragRunning ? "disabled" : ""}>${state.ragRunning ? "⏳ Tracing Stages..." : "▶ Run Pipeline Trace"}</button>
       </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-        ${RAG_QUERIES.map((rq, idx) => `<button class="btn btn-sm ${state.ragQueryIdx===idx?"btn-primary":"btn-outline"}" onclick="state.ragQueryIdx=${idx};runRagTrace()">Q${idx+1}: ${esc(rq.q.slice(0,38))}…</button>`).join("")}
-      </div>
-
-      <div class="seg-bar" style="margin-bottom:14px;">
-        ${["naive", "hybrid", "apex"].map((k) => `<button class="seg-btn ${state.ragMode===k?"active":""}" onclick="state.ragMode='${k}';runRagTrace()">${k==="naive"?"1. Naive Vector (Baseline)":k==="hybrid"?"2. Hybrid BM25 + RRF":"3. Hybrid + RBAC + Rerank (APEX)"}</button>`).join("")}
-      </div>
-
-      <div class="copy-box" style="margin-bottom:14px;">
-        <div class="small"><strong>Incoming CRM Query:</strong> "${esc(qObj.q)}"</div>
-        <div class="small muted mono" style="margin-top:3px;"><strong>Caller Identity:</strong> ${esc(qObj.user)}</div>
-      </div>
-
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">${RAG_QUERIES.map((rq, idx) => `<button class="btn btn-sm ${state.ragQueryIdx===idx?"btn-primary":"btn-outline"}" onclick="state.ragQueryIdx=${idx};runRagTrace()">Q${idx+1}: ${esc(rq.q.slice(0,38))}…</button>`).join("")}</div>
+      <div class="seg-bar" style="margin-bottom:14px;">${["naive", "hybrid", "apex"].map((k) => `<button class="seg-btn ${state.ragMode===k?"active":""}" onclick="state.ragMode='${k}';runRagTrace()">${k==="naive"?"1. Naive Vector (Baseline)":k==="hybrid"?"2. Hybrid BM25 + RRF":"3. Hybrid + RBAC + Rerank (APEX)"}</button>`).join("")}</div>
+      <div class="copy-box" style="margin-bottom:14px;"><div class="small"><strong>Incoming CRM Query:</strong> "${esc(qObj.q)}"</div><div class="small muted mono" style="margin-top:3px;"><strong>Caller Identity:</strong> ${esc(qObj.user)}</div></div>
       <div class="rag-sim-grid">
         ${mObj.stages.map((sg, i) => {
-          const active = state.ragRunning && stp === i + 1;
-          const verified = stp > i + 1 || (!state.ragRunning && stp >= i + 1);
-          return `
-            <div class="rag-stage ${active?"is-active":verified?"is-verified":""}">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span class="mono" style="font-size:11px;font-weight:800;color:${verified?"var(--emerald)":"var(--primary)"};">${verified?"✓ VERIFIED":active?"⚡ ACTIVE":"PENDING"}</span>
-                <span class="mono small muted">0${i+1}</span>
-              </div>
-              <div style="font-size:13.5px;font-weight:700;margin-bottom:4px;">${esc(sg.title)}</div>
-              <div class="small muted" style="line-height:1.4;">${esc(sg.sub)}</div>
-            </div>
-          `;
+          const active = state.ragRunning && stp === i + 1, verified = stp > i + 1 || (!state.ragRunning && stp >= i + 1);
+          return `<div class="rag-stage ${active?"is-active":verified?"is-verified":""}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span class="mono" style="font-size:11px;font-weight:800;color:${verified?"var(--emerald)":"var(--primary)"};">${verified?"✓ VERIFIED":active?"⚡ ACTIVE":"PENDING"}</span><span class="mono small muted">0${i+1}</span></div><div style="font-size:13.5px;font-weight:700;margin-bottom:4px;">${esc(sg.title)}</div><div class="small muted" style="line-height:1.4;">${esc(sg.sub)}</div></div>`;
         }).join("")}
       </div>
-
       <div class="grid-4" style="margin-top:14px;margin-bottom:14px;">
         <div class="mini-stat"><div class="mini-label">Recall@5</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.recall}</div></div>
         <div class="mini-stat"><div class="mini-label">Hallucination Rate</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.halluc}</div></div>
         <div class="mini-stat"><div class="mini-label">P95 TTFT Latency</div><div class="mini-val mono">${mObj.latency}</div></div>
         <div class="mini-stat"><div class="mini-label">Est. Cost / 1k Queries</div><div class="mini-val mono">${mObj.cost}</div></div>
       </div>
-
       <div class="rag-packet">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-          <strong style="color:#7dd3fc;">[TRACE PACKET · ${esc(mObj.name)}]</strong>
-          <span style="color:#34d399;">Top Match: ${esc(qObj.chunkHit)}</span>
-        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;"><strong style="color:#7dd3fc;">[TRACE PACKET · ${esc(mObj.name)}]</strong><span style="color:#34d399;">Top Match: ${esc(qObj.chunkHit)}</span></div>
         <div style="color:${state.ragMode==="apex"?"#a7f3d0":"#fca5a5"};margin-bottom:6px;">${state.ragMode==="apex" ? `✓ ${esc(qObj.apexTrace)}` : `⚠ Risk (${esc(mObj.badge)}): ${esc(qObj.naiveFail)}`}</div>
         <div style="color:#94a3b8;">Mandatory Qdrant/pgvector Pre-Filter: ${state.ragMode==="apex" ? esc(qObj.aclFilter) : '{ "warning": "ACL_FILTER_OMITTED — Cross-tenant leakage risk!" }'}</div>
+      </div>
+    </div>
+  `;
+}
+
+// Interactive Transformer Multi-Head Attention + QLoRA VRAM Lab
+function softmaxRow(logits, temp, maskIdx = -1) {
+  const valid = logits.map((v, j) => (maskIdx >= 0 && j > maskIdx) ? -1e9 : v / temp);
+  const mx = Math.max(...valid);
+  const exps = valid.map((v) => v < -1e6 ? 0 : Math.exp(v - mx));
+  const sum = Math.max(1e-9, exps.reduce((a, b) => a + b, 0));
+  return exps.map((e) => e / sum);
+}
+
+function renderTensorLabHTML() {
+  const scen = ATTN_SCENARIOS[state.attnPromptIdx] || ATTN_SCENARIOS[0];
+  const head = scen.heads[state.attnHeadIdx] || scen.heads[0];
+  const toks = scen.tokens, n = toks.length;
+  const probs = head.scores.map((row, i) => softmaxRow(row, state.attnTemp, head.causalMask ? i : -1));
+  const hv = state.attnHover || { r: 2, c: 6 };
+  const hvVal = probs[hv.r]?.[hv.c] ?? 0;
+
+  // LoRA / QLoRA VRAM Calculator (in GB)
+  const b = state.loraSizeB;
+  const rankFrac = state.loraRank / 16;
+  let wGb = b * 2, optGb = b * 12, actGb = b * 1.4;
+  if (state.loraMode === "lora") { wGb = b * 2; optGb = +(0.35 * b * rankFrac).toFixed(2); actGb = +(0.45 * b).toFixed(2); }
+  else if (state.loraMode === "qlora") { wGb = +(b * 0.55).toFixed(2); optGb = +(0.28 * b * rankFrac).toFixed(2); actGb = +(0.35 * b).toFixed(2); }
+  const totalGb = +(wGb + optGb + actGb).toFixed(1);
+  const gpuFit = totalGb <= 24 ? "Fits 1× RTX 3090 / A10G (24 GB) ✓" : totalGb <= 48 ? "Fits 1× L40S / A6000 (48 GB)" : totalGb <= 80 ? "Needs 1× A100 80GB" : "Needs 2–4× A100/H100 Cluster";
+
+  return `
+    <div class="grid-2" style="align-items:start;">
+      <div class="surface-card stagger" style="--i:1;">
+        <div class="section-bar" style="margin-bottom:10px;">
+          <div><span class="badge badge-blue mono">SELF-ATTENTION MECHANICS · Softmax(Q·Kᵀ / √dₖ)</span><h3 style="margin:6px 0 2px;font-size:17px;">Interactive Attention Head Matrix</h3></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          ${ATTN_SCENARIOS.map((s, idx) => `<button class="btn btn-sm ${state.attnPromptIdx===idx?"btn-primary":"btn-outline"}" onclick="state.attnPromptIdx=${idx};state.attnHeadIdx=0;state.attnHover=null;renderProve()">${esc(s.name)}</button>`).join("")}
+        </div>
+        <div class="seg-bar" style="margin-bottom:10px;">
+          ${scen.heads.map((h, i) => `<button class="seg-btn ${state.attnHeadIdx===i?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.attnHeadIdx=${i};renderProve()">${esc(h.name)}</button>`).join("")}
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <span class="small muted">Temp τ:</span>
+          <input type="range" min="0.4" max="1.6" step="0.1" value="${state.attnTemp}" oninput="state.attnTemp=Number(this.value);renderProve()" style="flex:1;" />
+          <span class="badge badge-blue mono" style="min-width:52px;justify-content:center;">${state.attnTemp.toFixed(1)}</span>
+        </div>
+        <div class="attn-grid" style="grid-template-columns:64px repeat(${n}, minmax(0, 1fr));overflow-x:auto;">
+          <div></div>
+          ${toks.map((tk) => `<div class="mono small muted" style="text-align:center;font-weight:700;padding-bottom:4px;">${esc(tk)}</div>`).join("")}
+          ${probs.map((row, r) => `
+            <div class="mono small" style="font-weight:700;padding-right:6px;text-align:right;">${esc(toks[r])}</div>
+            ${row.map((val, c) => {
+              const masked = head.causalMask && c > r;
+              const bg = masked ? "rgba(148,163,184,0.12)" : `rgba(56, 189, 248, ${(0.12 + val * 0.86).toFixed(2)})`;
+              const fg = val > 0.36 ? "#030610" : "var(--text)";
+              return `<div class="attn-cell" style="background:${bg};color:${fg};" onmouseenter="state.attnHover={r:${r},c:${c}};document.getElementById('attnReadout').textContent='Attention(${esc(toks[r])} → ${esc(toks[c])}) = ${val.toFixed(2)}'" onclick="state.attnHover={r:${r},c:${c}};renderProve()">${masked ? "·" : val.toFixed(2)}</div>`;
+            }).join("")}
+          `).join("")}
+        </div>
+        <div class="copy-box" style="margin-top:12px;margin-bottom:0;padding:9px 12px;">
+          <strong class="mono small" id="attnReadout">Attention(${esc(toks[hv.r] || toks[0])} → ${esc(toks[hv.c] || toks[0])}) = ${hvVal.toFixed(2)}</strong>
+          <div class="small muted" style="margin-top:2px;">${head.causalMask ? "Causal Decoder Mask active: upper triangle masked (-∞ -> 0.00) so future tokens cannot leak." : "Lower temp τ sharpens peak focus; higher τ smooths context diffusion."}</div>
+        </div>
+      </div>
+
+      <div class="surface-card stagger" style="--i:2;">
+        <div class="section-bar" style="margin-bottom:10px;">
+          <div><span class="badge badge-green mono">PHASE 3 FINE-TUNING · ΔW = B · A</span><h3 style="margin:6px 0 2px;font-size:17px;">LoRA / QLoRA VRAM &amp; Cost Simulator</h3></div>
+          <span class="badge badge-blue mono">${b}B Model</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+          ${[8, 14, 32, 70].map((sz) => `<button class="btn btn-sm ${state.loraSizeB===sz?"btn-primary":"btn-outline"}" onclick="state.loraSizeB=${sz};renderProve()">Llama ${sz}B</button>`).join("")}
+        </div>
+        <div class="seg-bar" style="margin-bottom:12px;">
+          <button class="seg-btn ${state.loraMode==="full"?"active":""}" onclick="state.loraMode='full';renderProve()">Full FP16</button>
+          <button class="seg-btn ${state.loraMode==="lora"?"active":""}" onclick="state.loraMode='lora';renderProve()">LoRA (BF16)</button>
+          <button class="seg-btn ${state.loraMode==="qlora"?"active":""}" onclick="state.loraMode='qlora';renderProve()">QLoRA (4-bit NF4)</button>
+        </div>
+        ${state.loraMode !== "full" ? `
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+            <span class="small muted">LoRA Rank r:</span>
+            <input type="range" min="4" max="64" step="4" value="${state.loraRank}" oninput="state.loraRank=Number(this.value);renderProve()" style="flex:1;" />
+            <span class="badge badge-blue mono">r = ${state.loraRank}</span>
+          </div>
+        ` : ""}
+        <div class="stat-strip">
+          <div class="mini-stat"><div class="mini-label">Weights</div><div class="mini-val mono">${wGb} GB</div></div>
+          <div class="mini-stat"><div class="mini-label">Optim/Grads</div><div class="mini-val mono">${optGb} GB</div></div>
+          <div class="mini-stat"><div class="mini-label">Total VRAM</div><div class="mini-val mono" style="color:${totalGb<=24?"var(--emerald)":totalGb<=80?"var(--amber)":"var(--red)"};">${totalGb} GB</div></div>
+        </div>
+        <div class="ctc-bar" style="height:18px;margin-top:8px;">
+          <div class="ctc-seg-base" style="width:${(wGb/totalGb)*100}%;" title="Weights ${wGb} GB"></div>
+          <div class="ctc-seg-bonus" style="width:${(optGb/totalGb)*100}%;" title="Optimizer+Gradients ${optGb} GB"></div>
+          <div class="ctc-seg-eq" style="width:${(actGb/totalGb)*100}%;" title="Activations+KV ${actGb} GB"></div>
+        </div>
+        <div class="small muted mono" style="margin-bottom:12px;">Blue: Weights · Emerald: Optimizer/Grads · Amber: Activations (${actGb} GB)</div>
+        <div class="copy-box" style="margin-bottom:0;border-left:4px solid ${totalGb<=24?"var(--emerald)":"var(--amber)"};">
+          <strong style="font-size:13px;">${gpuFit}</strong>
+          <p class="small muted" style="margin:4px 0 0;">Training only low-rank adapters cuts optimizer states by ~${Math.round((1 - (totalGb / Math.max(1, b * 15.4))) * 100)}%, keeping loss within ~1% of full fine-tuning.</p>
+        </div>
       </div>
     </div>
   `;
@@ -1105,7 +1433,8 @@ function renderProve() {
 
   document.getElementById("view-prove").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div><span class="spot-eyebrow">PORTFOLIO &amp; PROOF LAB</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Build, RAG Simulator &amp; Exit Gate Studio</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Measured numbers + live systems win ₹42–70 LPA offers.</p></div>
+      <div class="hud-scanline" aria-hidden="true"></div>
+      <div><span class="spot-eyebrow">AI WORKBENCH &amp; PORTFOLIO LAB</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">AI Labs, RAG Simulator &amp; Proof Vault</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Interactive attention/QLoRA simulators + measured eval systems.</p></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Projects</div><div class="mini-val mono" style="color:#fff;">${st.prjDone}/4</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Certs</div><div class="mini-val mono" style="color:#fff;">${st.certsDone}/4</div></div>
@@ -1115,12 +1444,13 @@ function renderProve() {
 
     <div class="seg-bar">
       <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Builds</button>
-      <button class="seg-btn ${state.proveTab==="rag"?"active":""}" onclick="state.proveTab='rag';renderProve()">🔬 Live RAG &amp; Eval Lab</button>
-      <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 4 Certifications</button>
-      <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 6 Exit Gates</button>
+      <button class="seg-btn ${state.proveTab==="rag"?"active":""}" onclick="state.proveTab='rag';renderProve()">🔬 Live RAG Lab</button>
+      <button class="seg-btn ${state.proveTab==="tensor"?"active":""}" onclick="state.proveTab='tensor';renderProve()">🧠 Transformer &amp; QLoRA Lab</button>
+      <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 Certs (${st.certsDone}/4)</button>
+      <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 Gates (${gatesPassed}/6)</button>
     </div>
 
-    ${state.proveTab === "rag" ? renderRagSimulatorHTML() : state.proveTab === "projects" ? `
+    ${state.proveTab === "rag" ? renderRagSimulatorHTML() : state.proveTab === "tensor" ? renderTensorLabHTML() : state.proveTab === "projects" ? `
       <div class="grid-2">
         ${projects.map((p, idx) => {
           const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-blue";
@@ -1175,7 +1505,7 @@ function updateCertStatus(id, val) { const c = state.db.certifications.find((x) 
 function toggleProof(key, ev) { state.db.proof_passed[key] = !state.db.proof_passed[key]; if (state.db.proof_passed[key] && ev) burstConfetti(ev.clientX, ev.clientY); persist(); renderProve(); }
 
 // =========================================================================
-// VIEW 4: PRACTICE (LEETCODE CARDS + 18 SYSDESIGN + 15M MOCK + 3D FLASHCARDS)
+// VIEW 4: PRACTICE & AUTO-GRADED AI MOCK ARENA (+ HARMONIC WAVEFORM)
 // =========================================================================
 function renderDifficultyDonutSVG(leetcode) {
   const isSol = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
@@ -1185,50 +1515,96 @@ function renderDifficultyDonutSVG(leetcode) {
 }
 
 function toggleFlashcardMastered(id, ev) {
-  const m = state.db.flashcards_mastered || {};
-  m[id] = !m[id];
-  state.db.flashcards_mastered = m;
+  const m = state.db.flashcards_mastered || {}; m[id] = !m[id]; state.db.flashcards_mastered = m;
   if (m[id]) { if (ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY); toast("✓ Card mastered! +10 XP"); }
   persist(); refreshAll();
 }
 
-function formatMockSec(sec) {
-  const m = String(Math.floor(sec / 60)).padStart(2, "0"), s = String(sec % 60).padStart(2, "0");
-  return `${m}:${s}`;
+function startMockWave() {
+  if (state.waveRaf) { cancelAnimationFrame(state.waveRaf); state.waveRaf = null; }
+  const cvs = document.getElementById("mockWave");
+  if (!cvs) return;
+  const ctx = cvs.getContext("2d"), W = cvs.width, H = cvs.height;
+  let phase = 0;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function frame() {
+    if (!document.getElementById("mockWave")) { state.waveRaf = null; return; }
+    ctx.clearRect(0, 0, W, H);
+    const active = state.mockRunning || state.micActive;
+    const amp = state.micActive ? 18 : state.mockRunning ? 10 : 4;
+    phase += active ? 0.14 : 0.04;
+    [ ["#38bdf8", 1.0, 0], ["#c084fc", 0.65, 1.3], ["#2dd4bf", 0.45, 2.4] ].forEach(([col, scale, off]) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.beginPath();
+      for (let x = 0; x <= W; x += 6) {
+        const env = Math.sin((x / W) * Math.PI);
+        const y = H / 2 + Math.sin(x * 0.025 + phase + off) * amp * scale * env;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    });
+    if (!reduce) state.waveRaf = requestAnimationFrame(frame);
+  }
+  frame();
 }
 
-function toggleMockTimer() {
-  if (state.mockRunning) {
-    clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false;
-    renderPractice(); return;
-  }
-  if (state.mockSecLeft <= 0) state.mockSecLeft = 900;
-  state.mockRunning = true;
+function toggleMockMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast("Voice dictation unsupported in this browser — type answer below!"); return; }
+  if (state.micActive && state.recognition) { state.recognition.stop(); state.micActive = false; renderPractice(); return; }
+  try {
+    const rec = new SR(); rec.continuous = true; rec.interimResults = false; rec.lang = "en-US";
+    rec.onresult = (ev) => {
+      const txt = Array.from(ev.results).map((r) => r[0].transcript).join(" ");
+      state.mockDraft = (state.mockDraft + " " + txt).trim();
+      const ta = document.getElementById("mockDraft"); if (ta) ta.value = state.mockDraft;
+    };
+    rec.onerror = () => { state.micActive = false; toast("Mic unavailable — type or dictate locally."); renderPractice(); };
+    rec.onend = () => { state.micActive = false; };
+    state.recognition = rec; state.micActive = true; rec.start(); toast("🎙 Listening..."); renderPractice();
+  } catch (_) { state.micActive = false; toast("Type answer in box & click AI Grader!"); }
+}
+
+function gradeMockAnswer(qId) {
+  const q = MOCK_QUESTIONS.find((x) => x.id === qId);
+  if (!q) return;
+  const txt = (state.mockDraft || "").trim().toLowerCase();
+  if (txt.length < 12) { toast("Type at least a short architectural summary first!"); return; }
+  const hit = [], miss = [];
+  q.signals.forEach((sig) => {
+    if (sig.keys.some((k) => txt.includes(k))) hit.push(sig.label);
+    else miss.push(sig.label);
+  });
+  const pct = Math.round((hit.length / Math.max(1, q.signals.length)) * 100);
+  const verdict = pct >= 75 ? "Strong Hire" : pct >= 45 ? "Good" : "Needs Depth";
+  const xp = pct >= 75 ? 40 : pct >= 45 ? 20 : 5;
+  state.mockGrade = { pct, hit, miss, verdict, xp };
+  if (pct >= 75) burstConfetti();
   renderPractice();
+}
+
+function formatMockSec(sec) { return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`; }
+
+function toggleMockTimer() {
+  if (state.mockRunning) { clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false; renderPractice(); return; }
+  if (state.mockSecLeft <= 0) state.mockSecLeft = 900;
+  state.mockRunning = true; renderPractice();
   state.mockInterval = setInterval(() => {
     state.mockSecLeft = Math.max(0, state.mockSecLeft - 1);
-    const el = document.getElementById("mockClock");
-    if (el) el.textContent = formatMockSec(state.mockSecLeft);
-    if (state.mockSecLeft <= 0) {
-      clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false;
-      toast("⏰ 15-Min Interview Window Complete — Score yourself!");
-      if (state.activeView === "practice" && state.practiceTab === "mock") renderPractice();
-    }
+    const el = document.getElementById("mockClock"); if (el) el.textContent = formatMockSec(state.mockSecLeft);
+    if (state.mockSecLeft <= 0) { clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false; toast("⏰ 15-Min Window Complete!"); if (state.activeView === "practice" && state.practiceTab === "mock") renderPractice(); }
   }, 1000);
 }
 
 function resetMockTimer() {
   if (state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; }
-  state.mockRunning = false;
-  state.mockSecLeft = 900;
-  renderPractice();
+  state.mockRunning = false; state.mockSecLeft = 900; state.mockGrade = null; renderPractice();
 }
 
 function scoreMockAttempt(qId, qLabel, tier, xpGain, ev) {
   if (!Array.isArray(state.db.mock_history)) state.db.mock_history = [];
   state.db.mock_history.unshift({ id: Date.now(), qid: qId, label: qLabel, tier, xp: xpGain, date: isoToday() });
   if (state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; }
-  state.mockRunning = false; state.mockSecLeft = 900; state.mockShowRubric = false;
+  state.mockRunning = false; state.mockSecLeft = 900; state.mockShowRubric = false; state.mockDraft = ""; state.mockGrade = null;
   state.mockIdx = (state.mockIdx + 1) % MOCK_QUESTIONS.filter((q) => state.mockCat === "ALL" || q.cat === state.mockCat).length;
   if (xpGain >= 20 && ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY);
   persist(); toast(`🎙 Logged "${tier}" (+${xpGain} XP)`); refreshAll();
@@ -1241,41 +1617,57 @@ function renderMockSimulatorHTML() {
   const hist = state.db.mock_history || [];
   return `
     <div class="mock-arena stagger" style="--i:1;margin-bottom:16px;">
-      <div class="section-bar" style="margin-bottom:12px;">
-        <div>
-          <span class="badge badge-blue mono">${esc(cur.level)} · Q${safeIdx+1}/${pool.length}</span>
-          <h3 style="margin:6px 0 0;font-size:16px;">15-Minute Timed Interview Simulator</h3>
-        </div>
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><span class="badge badge-blue mono">${esc(cur.level)} · Q${safeIdx+1}/${pool.length}</span><h3 style="margin:6px 0 0;font-size:17px;">Auto-Graded AI Mock Interview Arena</h3></div>
         <div class="mock-clock-pill" id="mockClock">${formatMockSec(state.mockSecLeft)}</div>
       </div>
 
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
-        ${["ALL", "ML Theory", "RAG & LLMs", "CRM Domain", "SysDesign & Negotiation"].map((c) => `<button class="btn btn-sm ${state.mockCat===c?"btn-primary":"btn-outline"}" onclick="state.mockCat='${esc(c)}';state.mockIdx=0;state.mockShowRubric=false;renderPractice()">${esc(c)}</button>`).join("")}
+      <canvas id="mockWave" class="wave-canvas" width="760" height="54" style="margin-bottom:12px;"></canvas>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        ${["ALL", "ML Theory", "RAG & LLMs", "CRM Domain", "SysDesign & Negotiation"].map((c) => `<button class="btn btn-sm ${state.mockCat===c?"btn-primary":"btn-outline"}" onclick="state.mockCat='${esc(c)}';state.mockIdx=0;state.mockShowRubric=false;state.mockGrade=null;renderPractice()">${esc(c)}</button>`).join("")}
       </div>
 
-      <div class="copy-box" style="padding:18px;margin-bottom:14px;">
-        <div class="small muted" style="margin-bottom:6px;">Speak your architecture + failure mode + numbers out loud before revealing signals:</div>
-        <h2 style="margin:0;font-size:19px;line-height:1.38;">"${esc(cur.q)}"</h2>
+      <div class="copy-box" style="padding:16px;margin-bottom:12px;">
+        <div class="small muted" style="margin-bottom:5px;">Explain architecture, data safeguards &amp; latency/cost numbers below (type or dictate):</div>
+        <h2 style="margin:0;font-size:18.5px;line-height:1.38;">"${esc(cur.q)}"</h2>
       </div>
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-        <button class="btn ${state.mockRunning?"btn-amber":"btn-primary"}" onclick="toggleMockTimer()">${state.mockRunning ? "⏸ Pause 15m Clock" : "▶ Start 15m Clock"}</button>
-        <button class="btn btn-outline" onclick="resetMockTimer()">↺ Reset 15:00</button>
-        <button class="btn btn-outline" onclick="state.mockShowRubric=!state.mockShowRubric;renderPractice()">${state.mockShowRubric ? "🙈 Hide Hiring Rubric" : "👁 Reveal Hiring Signals"}</button>
-        <button class="btn btn-ghost" onclick="state.mockIdx=${safeIdx+1};state.mockShowRubric=false;resetMockTimer()">Next Question ›</button>
+      <div class="form-field" style="margin-bottom:10px;">
+        <textarea id="mockDraft" rows="3" oninput="state.mockDraft=this.value" placeholder="Type key points (e.g., Qdrant pre-filter on OwnerId + AccountShare, CDC sync, BM25 + Cross-Encoder, P95 latency & red-team eval)...">${esc(state.mockDraft)}</textarea>
       </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="btn btn-primary" onclick="gradeMockAnswer('${cur.id}')">⚡ Grade My Answer</button>
+        <button class="btn ${state.mockRunning?"btn-amber":"btn-outline"}" onclick="toggleMockTimer()">${state.mockRunning ? "⏸ Pause Clock" : "▶ Start 15m Clock"}</button>
+        <button class="btn btn-outline" onclick="toggleMockMic()">${state.micActive ? "⏹ Stop Mic" : "🎙 Dictate"}</button>
+        <button class="btn btn-outline" onclick="resetMockTimer()">↺ Reset</button>
+        <button class="btn btn-outline" onclick="state.mockShowRubric=!state.mockShowRubric;renderPractice()">${state.mockShowRubric ? "🙈 Hide Rubric" : "👁 Reveal Hiring Signals"}</button>
+        <button class="btn btn-ghost" onclick="state.mockIdx=${safeIdx+1};state.mockShowRubric=false;state.mockDraft='';state.mockGrade=null;resetMockTimer()">Next ›</button>
+      </div>
+
+      ${state.mockGrade ? `
+        <div class="copy-box" style="border-left:4px solid ${state.mockGrade.pct>=75?"var(--emerald)":state.mockGrade.pct>=45?"var(--amber)":"var(--red)"};margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <strong>AI Rubric Evaluation: <span class="mono">${state.mockGrade.pct}% Signal Coverage</span></strong>
+            <span class="badge ${state.mockGrade.pct>=75?"badge-green":state.mockGrade.pct>=45?"badge-amber":"badge-red"}">${esc(state.mockGrade.verdict)} (+${state.mockGrade.xp} XP)</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${state.mockGrade.hit.map((h) => `<span class="badge badge-green">✓ ${esc(h)}</span>`).join("")}
+            ${state.mockGrade.miss.map((m) => `<span class="badge badge-red">✗ Missing: ${esc(m)}</span>`).join("")}
+          </div>
+        </div>
+      ` : ""}
 
       ${state.mockShowRubric ? `
-        <div class="copy-box" style="border-left:4px solid var(--emerald);margin-bottom:14px;">
+        <div class="copy-box" style="border-left:4px solid var(--emerald);margin-bottom:12px;">
           <strong style="font-size:12.5px;color:var(--emerald-text);display:block;margin-bottom:6px;">KEY HIRING SIGNALS (₹42–70 LPA BAR)</strong>
-          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;">
-            ${cur.rubric.map((r) => `<li style="margin-bottom:4px;">${esc(r)}</li>`).join("")}
-          </ul>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;">${cur.rubric.map((r) => `<li style="margin-bottom:4px;">${esc(r)}</li>`).join("")}</ul>
         </div>
       ` : ""}
 
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid var(--border);">
-        <span class="small muted">Self-Score to log round &amp; advance:</span>
+        <span class="small muted">Log Round &amp; Advance:</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-danger btn-sm" onclick="scoreMockAttempt('${cur.id}','${esc(cur.cat)}','Missed',5,event)">Missed (+5 XP)</button>
           <button class="btn btn-amber btn-sm" onclick="scoreMockAttempt('${cur.id}','${esc(cur.cat)}','Good',20,event)">Good (+20 XP)</button>
@@ -1312,10 +1704,11 @@ function renderPractice() {
 
   document.getElementById("view-practice").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div><span class="spot-eyebrow">INTERVIEW WAR ROOM · DSA + 18 SYS DESIGNS + 15M MOCK + 3D RECALL</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; Active Interview Arena</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern speed, 6-pillar LLM drills, 15m timed mocks &amp; 3D recall flashcards.</p></div>
+      <div class="hud-scanline" aria-hidden="true"></div>
+      <div><span class="spot-eyebrow">INTERVIEW WAR ROOM · DSA + 18 SYS DESIGNS + AUTO-GRADED AI MOCK + 3D RECALL</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; Active Interview Arena</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern speed, 6-pillar LLM drills, voice/text rubric grader &amp; 3D flashcards.</p></div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Solved</div><div class="mini-val mono" style="color:#fff;">${solvedRows.length}/200</div></div>
-        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Mocks</div><div class="mini-val mono" style="color:#fff;">${(mock_history||[]).length}</div></div>
+        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">AI Mocks</div><div class="mini-val mono" style="color:#fff;">${(mock_history||[]).length}</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Recall</div><div class="mini-val mono" style="color:#fff;">${totalMastered}/${FLASHCARDS.length}</div></div>
       </div>
     </div>
@@ -1323,7 +1716,7 @@ function renderPractice() {
     <div class="seg-bar">
       <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${solvedRows.length}/200)</button>
       <button class="seg-btn ${state.practiceTab==="sys"?"active":""}" onclick="state.practiceTab='sys';renderPractice()">📐 18 SysDesigns (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
-      <button class="seg-btn ${state.practiceTab==="mock"?"active":""}" onclick="state.practiceTab='mock';renderPractice()">🎙 15m Timed Mock (${(mock_history||[]).length})</button>
+      <button class="seg-btn ${state.practiceTab==="mock"?"active":""}" onclick="state.practiceTab='mock';renderPractice()">🎙 AI Mock Grader (${(mock_history||[]).length})</button>
       <button class="seg-btn ${state.practiceTab==="cards"?"active":""}" onclick="state.practiceTab='cards';renderPractice()">🃏 3D Flashcards (${totalMastered}/${FLASHCARDS.length})</button>
     </div>
 
@@ -1338,27 +1731,7 @@ function renderPractice() {
       <div class="clean-list">
         ${filteredLC.map((r, idx) => {
           const rs = revStat(r), dCls = r.difficulty==="Easy"?"badge-green":r.difficulty==="Medium"?"badge-amber":"badge-red", rCls = rs==="OVERDUE"?"badge-red":rs==="DUE TODAY"?"badge-amber":rs==="Revised"?"badge-green":"badge";
-          return `
-            <div class="clean-row ${isSolved(r)?"is-done":""}" style="--i:${Math.min(idx,10)};">
-              <div class="row-left" onclick="openLCModal(${r.id})">
-                <div class="row-text">
-                  <div class="row-title">${esc(r.problem)}</div>
-                  <div class="row-meta">
-                    <span class="badge">${esc(r.pattern)}</span>
-                    <span class="badge ${dCls}">${esc(r.difficulty)}</span>
-                    ${isSolved(r) ? `<span class="badge badge-green">${esc(r.solved_alone)}</span>` : `<span class="muted">Pending</span>`}
-                    ${r.time_min ? `<span class="mono">${r.time_min}m</span>` : ""}
-                    ${r.revisit_date ? `<span class="badge ${rCls}">Rev: ${esc(r.revisit_date)} (${rs})</span>` : ""}
-                    ${r.key_idea ? `<span>💡 ${esc(r.key_idea)}</span>` : ""}
-                  </div>
-                </div>
-              </div>
-              <div class="row-actions">
-                <button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button>
-                ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs)?`<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>`:""}
-              </div>
-            </div>
-          `;
+          return `<div class="clean-row ${isSolved(r)?"is-done":""}" style="--i:${Math.min(idx,10)};"><div class="row-left" onclick="openLCModal(${r.id})"><div class="row-text"><div class="row-title">${esc(r.problem)}</div><div class="row-meta"><span class="badge">${esc(r.pattern)}</span><span class="badge ${dCls}">${esc(r.difficulty)}</span>${isSolved(r) ? `<span class="badge badge-green">${esc(r.solved_alone)}</span>` : `<span class="muted">Pending</span>`}${r.time_min ? `<span class="mono">${r.time_min}m</span>` : ""}${r.revisit_date ? `<span class="badge ${rCls}">Rev: ${esc(r.revisit_date)} (${rs})</span>` : ""}${r.key_idea ? `<span>💡 ${esc(r.key_idea)}</span>` : ""}</div></div></div><div class="row-actions"><button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button>${["OVERDUE","DUE TODAY","Scheduled"].includes(rs)?`<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>`:""}</div></div>`;
         }).join("")}
       </div>
     ` : state.practiceTab === "sys" ? `
@@ -1373,7 +1746,7 @@ function renderPractice() {
           <div class="flash-face">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="badge badge-blue">${esc(curCard.cat)} · Card ${safeIdx + 1}/${deck.length}</span>
-              <span class="badge ${cardMastered?"badge-green":""}">${cardMastered ? "✓ Mastered" : "Click Card to Flip ↻"}</span>
+              <span class="badge ${cardMastered?"badge-green":""}">${cardMastered ? "✓ Mastered" : "Click / Space to Flip ↻"}</span>
             </div>
             <h2 style="margin:14px 0;font-size:20px;line-height:1.35;">${esc(curCard.q)}</h2>
             <div class="small muted">Explain out loud in 30 seconds before flipping to verify.</div>
@@ -1381,7 +1754,7 @@ function renderPractice() {
           <div class="flash-face flash-back">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="badge badge-green">MODEL INTERVIEW ANSWER</span>
-              <span class="small muted">Click to flip back ↻</span>
+              <span class="small muted">Click / Space to flip back ↻</span>
             </div>
             <p style="font-size:15px;line-height:1.55;margin:12px 0;font-weight:500;">${esc(curCard.a)}</p>
             <div class="small muted">If you missed key reasoning, click Next; otherwise mark Mastered (+10 XP).</div>
@@ -1403,11 +1776,44 @@ function renderPractice() {
     document.getElementById("dfStat").onchange = (e) => { state.dsaFilter.status = e.target.value; renderPractice(); };
     document.getElementById("dfQ").oninput = (e) => { state.dsaFilter.q = e.target.value; clearTimeout(window._dQ); window._dQ = setTimeout(renderPractice, 200); };
   }
+  if (state.practiceTab === "mock") startMockWave();
 }
 
 // =========================================================================
-// VIEW 5: CAREER & BRAND
+// VIEW 5: CAREER & BRAND + LIVE 1584x396 LINKEDIN BANNER GENERATOR CANVAS
 // =========================================================================
+function drawLinkedInBanner() {
+  const cvs = document.getElementById("liBannerCanvas");
+  if (!cvs) return;
+  const ctx = cvs.getContext("2d"), W = cvs.width, H = cvs.height;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, "#090d28"); g.addColorStop(0.5, "#312e81"); g.addColorStop(1, "#0284c7");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Decorative nodes
+  for (let i = 0; i < 24; i++) {
+    ctx.fillStyle = "rgba(125, 211, 252, 0.25)";
+    ctx.beginPath(); ctx.arc(140 + (i * 58) % (W - 200), 60 + ((i * 97) % (H - 120)), 4 + (i % 4), 0, Math.PI * 2); ctx.fill();
+  }
+  const hl = state.db.brand_kit.headlines[state.headlineIdx] || state.db.brand_kit.headlines[0];
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#7dd3fc"; ctx.font = "700 28px 'JetBrains Mono', monospace";
+  ctx.fillText("SALESFORCE 3 YOE  ->  HYBRID ML + GENAI ENGINEER", W - 72, 130);
+  ctx.fillStyle = "#ffffff"; ctx.font = "800 44px 'Plus Jakarta Sans', sans-serif";
+  ctx.fillText((hl.text || "").slice(0, 56), W - 72, 210);
+  ctx.fillStyle = "#a7f3d0"; ctx.font = "600 26px 'Inter', sans-serif";
+  ctx.fillText("Python · PyTorch · Hybrid RAG · LLM Evals · FastAPI · Docker", W - 72, 285);
+}
+
+function downloadBannerPNG() {
+  const cvs = document.getElementById("liBannerCanvas");
+  if (!cvs) return;
+  const a = document.createElement("a");
+  a.href = cvs.toDataURL("image/png");
+  a.download = "linkedin_banner_1584x396.png";
+  a.click();
+  toast("⬇ Downloaded 1584×396 LinkedIn Banner PNG!");
+}
+
 function updateCtcOutput() {
   const b = Number(document.getElementById("calcBase")?.value || 0), v = Number(document.getElementById("calcBonus")?.value || 0), eq = Number(document.getElementById("calcEq")?.value || 0);
   state.ctcCalc = { base: b, bonus: v, equity4y: eq };
@@ -1434,22 +1840,27 @@ function renderCareer() {
 
   document.getElementById("view-career").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
+      <div class="hud-scanline" aria-hidden="true"></div>
       <div><span class="spot-eyebrow">BRAND LAB &amp; COMPENSATION WAR ROOM</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Personal Visibility &amp; ₹42–70L Pipeline</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Recruiters find candidates who publish benchmarks, real numbers &amp; live CRM+AI builds.</p></div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;"><div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Profile</div><div class="mini-val mono" style="color:#fff;">${doneChk}/8</div></div><div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Best Offer</div><div class="mini-val mono" style="color:#fff;">₹${best}L</div></div></div>
     </div>
 
-    <div class="seg-bar"><button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Studio</button><button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Pipeline</button><button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Data Vault &amp; Export</button></div>
+    <div class="seg-bar"><button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn &amp; Banner Studio</button><button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Pipeline</button><button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Data Vault &amp; Export</button></div>
 
     ${state.careerTab === "brand" ? `
       <div class="grid-2" style="align-items:start;">
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div class="li-preview stagger" style="--i:1;"><div class="li-banner">Python · PyTorch · RAG · LLM Evals · FastAPI</div><div class="li-body"><div class="li-avatar">YN</div><strong style="font-size:15.5px;">Your Name</strong> <span class="badge badge-blue">Open to Work (Recruiters Only)</span><div style="font-size:13px;font-weight:600;margin-top:4px;">${esc(hl.text)}</div><div class="small muted" style="margin-top:3px;">Pune / Bangalore / Remote · Live Stage: ${esc(hl.stage)}</div></div></div>
+          <div class="surface-card stagger" style="--i:1;">
+            <div class="section-bar" style="margin-bottom:8px;"><div><h3 class="section-title">Live LinkedIn Banner PNG Engine</h3><div class="small muted">1584 × 396px · Text positioned right so avatar never hides it</div></div><button class="btn btn-primary btn-sm" onclick="downloadBannerPNG()">⬇ Download PNG</button></div>
+            <canvas id="liBannerCanvas" width="1584" height="396" style="width:100%;height:auto;border-radius:10px;border:1px solid var(--border);display:block;"></canvas>
+          </div>
           <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><h3 class="section-title">Visibility Habit Rings</h3><span class="small muted">Target by Month 6+</span></div><div class="grid-3" style="gap:10px;margin-bottom:0;">${counters.map(([k, lbl, goal]) => { const v = marketing_weekly[k] || 0, pct = Math.min(100, Math.round((v / goal) * 100)); return `<div class="copy-box" style="margin-bottom:0;text-align:center;"><div style="display:flex;justify-content:center;margin-bottom:6px;">${renderMiniRingSVG(pct, 46, pct>=100?"var(--emerald)":"var(--primary)")}</div><div style="font-size:11.5px;font-weight:700;">${lbl}</div><div class="small muted mono" style="margin-bottom:6px;">${v}/${goal}</div><div style="display:flex;justify-content:center;gap:4px;"><button class="icon-pill" style="width:26px;height:26px;" onclick="bumpMarketing('${k}', -1)">-</button><button class="btn btn-primary btn-sm" style="padding:3px 9px;" onclick="bumpMarketing('${k}', 1)">+1</button></div></div>`; }).join("")}</div></div>
-          <div class="surface-card stagger" style="--i:3;"><div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div><div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div><div style="display:flex;flex-direction:column;gap:7px;">${brand_kit.profile_checklist.map((item) => `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${item.done?"checked":""} onchange="toggleProfileCheck('${esc(item.id)}')" /><span class="small" style="${item.done?"text-decoration:line-through;color:var(--muted);":""}">${esc(item.item)}</span></label>`).join("")}</div></div>
         </div>
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div class="surface-card stagger" style="--i:1;"><div class="section-bar"><h3 class="section-title">1-Click Headline Switcher</h3><button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button></div><div class="seg-bar" style="margin-bottom:10px;">${brand_kit.headlines.map((h, i) => { const labels = ["P1-2 · Default","P1-2 · 3 Yrs","P3+ · Hybrid","P4+ · AI-First"]; return `<button class="seg-btn ${i===state.headlineIdx?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.headlineIdx=${i};renderCareer()">${esc(labels[i] || h.stage)}</button>`; }).join("")}</div><div class="copy-box"><div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)} (${hl.text.length}/220 chars)</div><p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-blue">Top LinkedIn Skills Order</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button></div><p class="copy-pre mono small">${esc(brand_kit.skills_order)}</p></div></div>
-          <div class="surface-card stagger" style="--i:2;"><h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div></div>
+          <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div><div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div><div style="display:flex;flex-direction:column;gap:7px;">${brand_kit.profile_checklist.map((item) => `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${item.done?"checked":""} onchange="toggleProfileCheck('${esc(item.id)}')" /><span class="small" style="${item.done?"text-decoration:line-through;color:var(--muted);":""}">${esc(item.item)}</span></label>`).join("")}</div></div>
+          <div class="surface-card stagger" style="--i:3;"><h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div></div>
         </div>
       </div>
     ` : state.careerTab === "pipeline" ? `
@@ -1481,6 +1892,7 @@ function renderCareer() {
       </div>
     `}
   `;
+  if (state.careerTab === "brand") drawLinkedInBanner();
   if (state.careerTab === "pipeline") updateCtcOutput();
 }
 
@@ -1520,18 +1932,20 @@ function closeCmdPalette() { document.getElementById("cmdBackdrop").classList.ad
 function renderCmdResults(q) {
   const term = q.trim().toLowerCase(), items = [];
   [
-    { label: "Today Focus, Trajectory Curve, Co-Pilot & Radar", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
+    { label: "Today Spatial HUD, 3D Sphere, Mission Rail & Co-Pilot", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
     { label: "Open Deep Work Zen Mode (25m + Sound)", meta: "Focus", act: "closeCmdPalette();openZenOverlay()" },
-    { label: "Skill Dependency Graph & Roadmap", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
-    { label: "Live RAG & Eval Pipeline Simulator (CRM RBAC)", meta: "Build & Lab", act: "closeCmdPalette();state.proveTab='rag';switchView('prove')" },
+    { label: "72-Week Holographic Matrix & Skill Graph", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
+    { label: "Transformer Attention & QLoRA VRAM Lab", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='tensor';switchView('prove')" },
+    { label: "Live RAG & Eval Pipeline Simulator (CRM RBAC)", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='rag';switchView('prove')" },
     { label: "4 Hybrid Architecture Builds", meta: "Key 3", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
-    { label: "6 Rule-of-Proof Exit Gate Vault", meta: "Build & Lab", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
-    { label: "15-Minute Timed Mock Interview Simulator", meta: "Practice", act: "closeCmdPalette();state.practiceTab='mock';switchView('practice')" },
-    { label: "3D Interview Flashcard Arena (16 Cards)", meta: "Practice", act: "closeCmdPalette();state.practiceTab='cards';switchView('practice')" },
-    { label: "LeetCode (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
-    { label: "LinkedIn Preview & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
+    { label: "6 Rule-of-Proof Exit Gate Vault", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
+    { label: "Auto-Graded AI Mock Interview Arena (Voice/Text)", meta: "Practice", act: "closeCmdPalette();state.practiceTab='mock';switchView('practice')" },
+    { label: "3D Interview Flashcard Arena (Spacebar Flip)", meta: "Practice", act: "closeCmdPalette();state.practiceTab='cards';switchView('practice')" },
+    { label: "LeetCode Cards (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
+    { label: "LinkedIn Banner PNG Generator & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Visualizer", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
-    { label: "Toggle Night Vision / Day Aurora Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
+    { label: "Cycle Holographic Spectrum (Prism / Emerald / Nebula)", meta: "Theme", act: "closeCmdPalette();document.getElementById('btnAccent').click()" },
+    { label: "Toggle Night Vision / Day Prism Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
   ].filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
   if (term.length >= 2) {
     state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => items.push({ label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`, meta: t.category, act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})` }));
@@ -1623,6 +2037,11 @@ function importJSON(ev) { const f = ev.target.files && ev.target.files[0]; if (!
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-pill").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
   document.getElementById("btnTheme").addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark", true));
+  document.getElementById("btnAccent").addEventListener("click", () => {
+    const order = ["prism", "emerald", "crimson"];
+    const cur = document.documentElement.getAttribute("data-accent") || "prism";
+    applyAccent(order[(order.indexOf(cur) + 1) % order.length], true);
+  });
   document.getElementById("btnDrawerClose").addEventListener("click", closeDrawer);
   document.getElementById("drawerBackdrop").addEventListener("click", (e) => { if (e.target.id === "drawerBackdrop") closeDrawer(); });
   document.getElementById("btnModalClose").addEventListener("click", closeModal);
@@ -1636,6 +2055,9 @@ window.addEventListener("DOMContentLoaded", () => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmdPalette(); return; }
     if (e.key === "Escape") { closeZenOverlay(); closeCmdPalette(); closeDrawer(); closeModal(); return; }
     const tag = (document.activeElement?.tagName || "").toLowerCase(); if (["input", "textarea", "select"].includes(tag)) return;
+    if (e.key === " " && state.activeView === "practice" && state.practiceTab === "cards") { e.preventDefault(); state.cardFlipped = !state.cardFlipped; renderPractice(); return; }
+    if (e.key === "ArrowRight" && state.activeView === "practice" && state.practiceTab === "cards") { state.cardIdx += 1; state.cardFlipped = false; renderPractice(); return; }
+    if (e.key === "ArrowLeft" && state.activeView === "practice" && state.practiceTab === "cards") { state.cardIdx -= 1; state.cardFlipped = false; renderPractice(); return; }
     if (e.key.toLowerCase() === "d") document.getElementById("btnTheme").click();
     const map = { "1": "hub", "2": "roadmap", "3": "prove", "4": "practice", "5": "career" }; if (map[e.key]) switchView(map[e.key]);
   });
