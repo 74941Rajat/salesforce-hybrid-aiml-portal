@@ -32,6 +32,8 @@ const state = {
   ragStep: 4,
   ragRunning: false,
   ragTimer: null,
+  ragBpeText: "Case #402 escalated: Apex BillingQueue hit UNABLE_TO_LOCK_ROW — summarize RBAC trace.",
+  ragQpsK: 50,
   attnPromptIdx: 0,
   attnHeadIdx: 0,
   attnTemp: 0.9,
@@ -39,6 +41,12 @@ const state = {
   loraSizeB: 8,
   loraMode: "qlora",
   loraRank: 16,
+  gdDeg: 6,
+  gdLambda: 0.0,
+  gdLr: 0.14,
+  gdEpochs: 0,
+  gdWeights: null,
+  devlogTab: "li",
   practiceTab: "dsa",
   cardCat: "ALL",
   cardIdx: 0,
@@ -967,6 +975,28 @@ function renderHeatmapHTML(st) {
   `;
 }
 
+function renderTrophiesHTML(st) {
+  const trophies = [
+    { icon: "⚡", title: "Ignition", sub: "5+ blocks done", ok: st.done >= 5 },
+    { icon: "🐍", title: "Python Core", sub: "Week 1 complete", ok: state.db.tasks.filter(t => t.week === 1).every(t => t.done) },
+    { icon: "🔥", title: "3d+ Streak", sub: "Consistency active", ok: st.bestStreak >= 3 },
+    { icon: "⚔", title: "25 DSA Cracked", sub: `${st.lcSolved}/25 LeetCode`, ok: st.lcSolved >= 25 },
+    { icon: "📐", title: "5 SysDesigns", sub: `${st.sdDone}/5 blueprints`, ok: st.sdDone >= 5 },
+    { icon: "🎙", title: "AI Mock Pro", sub: "Mock round logged", ok: st.mockCount >= 1 },
+    { icon: "🚀", title: "Project Ship", sub: `${st.prjDone}/4 builds`, ok: st.prjDone >= 1 },
+    { icon: "💎", title: "L4+ Ready", sub: "4,000+ XP earned", ok: st.xp >= 4000 },
+  ];
+  const unlocked = trophies.filter((x) => x.ok).length;
+  return `
+    <div class="surface-card stagger" style="--i:3;margin-bottom:16px;">
+      <div class="section-bar" style="margin-bottom:10px;"><div><h3 class="section-title">Engineering Milestone Seals</h3><div class="small muted">Automatically unlock as you ship code, mocks &amp; projects</div></div><span class="badge badge-blue mono">${unlocked}/${trophies.length} Unlocked</span></div>
+      <div class="trophy-grid">
+        ${trophies.map((tr) => `<div class="trophy-pill ${tr.ok?"is-unlocked":""}" title="${esc(tr.sub)}"><span style="font-size:18px;">${tr.icon}</span><div style="min-width:0;"><div style="font-size:12px;font-weight:700;line-height:1.2;">${esc(tr.title)}</div><div class="muted" style="font-size:10.5px;">${tr.ok?"Unlocked ✓":esc(tr.sub)}</div></div></div>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
 // =========================================================================
 // VIEW 1: TODAY (TELEMETRY RIBBON + 3D FIBONACCI CORE + MISSION TIMELINE)
 // =========================================================================
@@ -1069,6 +1099,8 @@ function renderHub() {
             <button class="term-chip" data-cmode="audit" onclick="streamCopilot('audit')">💰 ₹42–70L Audit</button>
           </div>
         </div>
+
+        ${renderTrophiesHTML(st)}
 
         <div class="section-bar"><h3 class="section-title">Remaining in Week ${String(st.currentWeek).padStart(2,"0")} (${remainingOpen.length})</h3><span class="small muted">Click any row for Inspector Drawer</span></div>
         <div class="clean-list" style="margin-bottom:16px;">
@@ -1322,6 +1354,56 @@ function renderRagSimulatorHTML() {
         <div style="color:#94a3b8;">Mandatory Qdrant/pgvector Pre-Filter: ${state.ragMode==="apex" ? esc(qObj.aclFilter) : '{ "warning": "ACL_FILTER_OMITTED — Cross-tenant leakage risk!" }'}</div>
       </div>
     </div>
+    ${renderBpeRouterHTML()}
+  `;
+}
+
+function tokenizeSubwords(txt) {
+  const parts = String(txt || "").match(/\s+|[A-Z][a-z]{0,4}|[a-z]{1,5}|\d+|[^\s\w]/g) || [];
+  return parts.filter((p) => !/^\s+$/.test(p)).slice(0, 44);
+}
+
+function onBpeInput(val) {
+  state.ragBpeText = val;
+  const palette = ["rgba(56,189,248,0.20)", "rgba(192,132,252,0.20)", "rgba(45,212,191,0.20)", "rgba(251,191,36,0.20)"];
+  const toks = tokenizeSubwords(val);
+  const out = document.getElementById("bpeTokensOut");
+  if (out) out.innerHTML = toks.map((tk, i) => `<span class="token-chip" style="background:${palette[i % 4]};">${esc(tk)}</span>`).join("");
+  const b1 = document.getElementById("bpeTokBadge"), b2 = document.getElementById("bpeTokHeadBadge");
+  if (b1) b1.textContent = `${toks.length} tokens`;
+  if (b2) b2.textContent = `${toks.length} subword tokens`;
+}
+
+function renderBpeRouterHTML() {
+  const toks = tokenizeSubwords(state.ragBpeText);
+  const qpsDay = state.ragQpsK * 1000;
+  const tokPerReq = toks.length * 18 + 650;
+  const monoMonthly = Math.round((qpsDay * 30 * (tokPerReq / 1000000)) * 4.2);
+  const apexMonthly = Math.round(monoMonthly * 0.24);
+  const palette = ["rgba(56,189,248,0.20)", "rgba(192,132,252,0.20)", "rgba(45,212,191,0.20)", "rgba(251,191,36,0.20)"];
+  return `
+    <div class="surface-card stagger" style="--i:2;">
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><span class="badge badge-green mono">PHASE 3–4 TOKEN ECONOMICS &amp; MODEL ROUTER</span><h3 style="margin:6px 0 2px;font-size:17px;">Live BPE Subword Tokenizer &amp; Inference Cost Cut</h3></div>
+        <span class="badge badge-blue mono" id="bpeTokHeadBadge">${toks.length} subword tokens</span>
+      </div>
+      <div class="form-field" style="margin-bottom:10px;">
+        <input type="text" id="bpeInput" value="${esc(state.ragBpeText)}" oninput="onBpeInput(this.value)" placeholder="Type any Salesforce / Apex prompt to inspect tokenization..." />
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;" class="muted"><span>Subword Token Boundary Split (Apex/snake_case inflates token count):</span><strong class="mono" id="bpeTokBadge">${toks.length} tokens</strong></div>
+      <div class="token-stream" id="bpeTokensOut" style="margin-bottom:12px;">
+        ${toks.map((tk, i) => `<span class="token-chip" style="background:${palette[i % 4]};">${esc(tk)}</span>`).join("")}
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap;">
+        <span class="small muted">Scale Volume: <strong class="mono">${state.ragQpsK}k queries/day</strong></span>
+        <input type="range" min="10" max="500" step="10" value="${state.ragQpsK}" oninput="state.ragQpsK=Number(this.value);renderProve()" style="flex:1;min-width:140px;" />
+      </div>
+      <div class="stat-strip" style="margin-bottom:0;">
+        <div class="mini-stat"><div class="mini-label">Monolithic Frontier</div><div class="mini-val mono" style="color:var(--red);">$${monoMonthly.toLocaleString()}/mo</div></div>
+        <div class="mini-stat"><div class="mini-label">Semantic Cache + Router</div><div class="mini-val mono" style="color:var(--emerald);">$${apexMonthly.toLocaleString()}/mo</div></div>
+        <div class="mini-stat"><div class="mini-label">Cost Reduction</div><div class="mini-val mono">76% Saved ✓</div></div>
+      </div>
+    </div>
   `;
 }
 
@@ -1424,6 +1506,118 @@ function renderTensorLabHTML() {
         </div>
       </div>
     </div>
+    ${renderGdLabHTML()}
+  `;
+}
+
+// Live Polynomial Gradient Descent & Bias-Variance Overfitting Lab
+const GD_TRAIN = [[-0.92,-0.52],[-0.72,-0.25],[-0.55,-0.55],[-0.34,-0.08],[-0.15,-0.28],[0.08,0.06],[0.28,-0.08],[0.48,0.52],[0.70,0.42],[0.90,0.92]];
+const GD_VAL = [[-0.82,-0.45],[-0.45,-0.24],[0.02,-0.05],[0.38,0.22],[0.80,0.68]];
+
+function polyEval(w, x, deg) {
+  let y = 0, xp = 1;
+  for (let k = 0; k <= deg; k++) { y += (w[k] || 0) * xp; xp *= x; }
+  return y;
+}
+
+function ensureGdWeights() {
+  if (!Array.isArray(state.gdWeights) || state.gdWeights.length !== 7) {
+    state.gdWeights = [0, 0.2, 0, 0, 0, 0, 0];
+    stepGdEpochs(120, false);
+  }
+}
+
+function stepGdEpochs(steps = 40, redraw = true) {
+  if (!Array.isArray(state.gdWeights)) state.gdWeights = [0, 0.2, 0, 0, 0, 0, 0];
+  const d = state.gdDeg, lam = state.gdLambda, lr = state.gdLr, n = GD_TRAIN.length;
+  for (let s = 0; s < steps; s++) {
+    const grad = new Array(7).fill(0);
+    for (const [x, y] of GD_TRAIN) {
+      const err = polyEval(state.gdWeights, x, d) - y;
+      let xp = 1;
+      for (let k = 0; k <= d; k++) { grad[k] += (2 / n) * err * xp; xp *= x; }
+    }
+    for (let k = 0; k <= d; k++) {
+      const reg = k > 0 ? 2 * lam * state.gdWeights[k] : 0;
+      state.gdWeights[k] -= lr * (grad[k] + reg);
+    }
+    state.gdEpochs += 1;
+  }
+  if (redraw && state.activeView === "prove" && state.proveTab === "tensor") renderProve();
+}
+
+function presetGd(kind) {
+  state.gdWeights = [0, 0.1, 0, 0, 0, 0, 0]; state.gdEpochs = 0;
+  if (kind === "underfit") { state.gdDeg = 1; state.gdLambda = 0; stepGdEpochs(140, false); }
+  else if (kind === "overfit") { state.gdDeg = 6; state.gdLambda = 0; stepGdEpochs(900, false); }
+  else { state.gdDeg = 6; state.gdLambda = 0.22; stepGdEpochs(260, false); }
+  renderProve();
+}
+
+function calcMse(pts, w, deg) {
+  return pts.reduce((a, [x, y]) => { const e = polyEval(w, x, deg) - y; return a + e * e; }, 0) / pts.length;
+}
+
+function drawGdCanvas() {
+  const cvs = document.getElementById("gdCanvas");
+  if (!cvs) return;
+  ensureGdWeights();
+  const ctx = cvs.getContext("2d"), W = cvs.width, H = cvs.height;
+  ctx.clearRect(0, 0, W, H);
+  const toX = (x) => ((x + 1.08) / 2.16) * W;
+  const toY = (y) => H - ((y + 0.9) / 2.05) * H;
+
+  // Grid axes
+  ctx.strokeStyle = "rgba(148,163,184,0.16)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, toY(0)); ctx.lineTo(W, toY(0)); ctx.moveTo(toX(0), 0); ctx.lineTo(toX(0), H); ctx.stroke();
+
+  // Fitted Curve
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const x = -1.04 + (i / 120) * 2.08, py = toY(polyEval(state.gdWeights, x, state.gdDeg));
+    if (i === 0) ctx.moveTo(toX(x), py); else ctx.lineTo(toX(x), py);
+  }
+  ctx.stroke();
+
+  // Train points (Emerald/Cyan) & Held-out Val points (Amber)
+  GD_TRAIN.forEach(([x, y]) => { ctx.fillStyle = "#2dd4bf"; ctx.beginPath(); ctx.arc(toX(x), toY(y), 5.5, 0, Math.PI * 2); ctx.fill(); });
+  GD_VAL.forEach(([x, y]) => { ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(toX(x), toY(y), 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); });
+}
+
+function renderGdLabHTML() {
+  ensureGdWeights();
+  const trMse = calcMse(GD_TRAIN, state.gdWeights, state.gdDeg);
+  const vaMse = calcMse(GD_VAL, state.gdWeights, state.gdDeg);
+  const status = state.gdDeg === 1 && trMse > 0.04 ? ["HIGH BIAS (UNDERFITTING)", "badge-amber"] : vaMse > trMse * 1.9 ? ["HIGH VARIANCE (OVERFITTING)", "badge-red"] : ["BALANCED GENERALIZATION ✓", "badge-green"];
+  return `
+    <div class="surface-card stagger" style="--i:3;margin-top:16px;">
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><span class="badge badge-blue mono">PHASE 2 PROOF SIMULATOR · LIVE GRADIENT DESCENT &amp; REGULARIZATION</span><h3 style="margin:6px 0 2px;font-size:17px;">Interactive Bias–Variance &amp; L2 Overfit Lab</h3><div class="small muted">Teal = Train Points · Amber = Held-Out Val · Fit MSE = L + λ∑w² via NumPy-style SGD steps</div></div>
+        <span class="badge ${status[1]}">${status[0]}</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="btn btn-primary btn-sm" onclick="stepGdEpochs(80, true)">▶ Train +80 Epochs</button>
+        <button class="btn btn-outline btn-sm" onclick="presetGd('underfit')">1. Demo Underfit (d=1)</button>
+        <button class="btn btn-amber btn-sm" onclick="presetGd('overfit')">2. Demo Overfit (d=6, λ=0)</button>
+        <button class="btn btn-emerald btn-sm" onclick="presetGd('ridge')">3. Apply L2 Ridge Fix</button>
+      </div>
+      <div class="grid-2" style="align-items:center;">
+        <canvas id="gdCanvas" class="gd-canvas" width="520" height="220"></canvas>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="stat-strip" style="margin-bottom:0;">
+            <div class="mini-stat"><div class="mini-label">Epochs</div><div class="mini-val mono">${state.gdEpochs}</div></div>
+            <div class="mini-stat"><div class="mini-label">Train MSE</div><div class="mini-val mono" style="color:var(--emerald);">${trMse.toFixed(4)}</div></div>
+            <div class="mini-stat"><div class="mini-label">Val MSE</div><div class="mini-val mono" style="color:${vaMse>trMse*1.9?"var(--red)":"var(--amber)"};">${vaMse.toFixed(4)}</div></div>
+          </div>
+          <div class="copy-box" style="margin-bottom:0;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><span>Polynomial Capacity Degree</span><strong class="mono">d = ${state.gdDeg}</strong></div>
+            <input type="range" min="1" max="6" step="1" value="${state.gdDeg}" oninput="state.gdDeg=Number(this.value);renderProve()" />
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin:8px 0 4px;"><span>L2 Regularization (Weight Decay λ)</span><strong class="mono">λ = ${state.gdLambda.toFixed(2)}</strong></div>
+            <input type="range" min="0" max="0.4" step="0.02" value="${state.gdLambda}" oninput="state.gdLambda=Number(this.value);stepGdEpochs(60, true)" />
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -1445,7 +1639,7 @@ function renderProve() {
     <div class="seg-bar">
       <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Builds</button>
       <button class="seg-btn ${state.proveTab==="rag"?"active":""}" onclick="state.proveTab='rag';renderProve()">🔬 Live RAG Lab</button>
-      <button class="seg-btn ${state.proveTab==="tensor"?"active":""}" onclick="state.proveTab='tensor';renderProve()">🧠 Transformer &amp; QLoRA Lab</button>
+      <button class="seg-btn ${state.proveTab==="tensor"?"active":""}" onclick="state.proveTab='tensor';renderProve()">🧠 DL, Grad &amp; QLoRA Lab</button>
       <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 Certs (${st.certsDone}/4)</button>
       <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 Gates (${gatesPassed}/6)</button>
     </div>
@@ -1499,6 +1693,7 @@ function renderProve() {
       </div>
     `}
   `;
+  if (state.proveTab === "tensor") drawGdCanvas();
 }
 
 function updateCertStatus(id, val) { const c = state.db.certifications.find((x) => x.id === id); if (c) { c.status = val; if (val === "Certified") burstConfetti(); persist(); toast("🎓 Certification updated!"); refreshAll(); } }
@@ -1829,6 +2024,22 @@ function updateCtcOutput() {
   if (sB && sV && sE) { sB.style.width = `${(b/total)*100}%`; sV.style.width = `${(v/total)*100}%`; sE.style.width = `${(eqAnnual/total)*100}%`; }
 }
 
+function getAutoDevlogText() {
+  const st = computeStats();
+  const wkTasks = state.db.tasks.filter((t) => t.week === st.currentWeek);
+  const doneWk = wkTasks.filter((t) => t.done);
+  const wkHrs = doneWk.reduce((a, b) => a + Number(b.actual_hrs || b.planned_hrs || 0), 0);
+  const highlights = doneWk.slice(0, 3).map((t) => t.topic.split("->")[0].trim()).join(", ") || "Python & Engineering foundations";
+  if (state.devlogTab === "md") {
+    return `# Week ${String(st.currentWeek).padStart(2,"0")} Devlog (${st.todayStr})\n- Progress: ${doneWk.length}/${wkTasks.length} blocks (${wkHrs.toFixed(1)}h logged)\n- Streak: ${st.streak} days · Rank: ${st.rank} (${st.xp} XP)\n\n## Shipped / Studied\n${doneWk.map((t) => `- [x] **${t.topic}** (${Number(t.actual_hrs || t.planned_hrs).toFixed(1)}h)`).join("\n") || "- [ ] Starting Week 01"}`;
+  }
+  return `Week ${st.currentWeek} of shifting from 3 YOE Salesforce Developer -> Hybrid ML + GenAI Engineer:\n\n• Completed ${doneWk.length} focused blocks (${wkHrs.toFixed(1)}h logged) covering ${highlights}\n• ${st.lcSolved} DSA problems solved (${st.streak}-day active streak)\n• Focus: pairing CRM data/permissions intuition with production Python & evals.\n\nIf you moved from enterprise CRM/backend into AI — what project taught you the most? #AIEngineering #Salesforce #MachineLearning`;
+}
+
+function copyAutoDevlog() {
+  navigator.clipboard.writeText(getAutoDevlogText()).then(() => toast("📋 Copied auto-generated draft!"));
+}
+
 function renderCareer() {
   const { brand_kit, marketing_weekly, pipeline, settings } = state.db;
   const doneChk = brand_kit.profile_checklist.filter((x) => x.done).length, chkPct = Math.round((doneChk / brand_kit.profile_checklist.length) * 100);
@@ -1860,7 +2071,12 @@ function renderCareer() {
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div class="surface-card stagger" style="--i:1;"><div class="section-bar"><h3 class="section-title">1-Click Headline Switcher</h3><button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button></div><div class="seg-bar" style="margin-bottom:10px;">${brand_kit.headlines.map((h, i) => { const labels = ["P1-2 · Default","P1-2 · 3 Yrs","P3+ · Hybrid","P4+ · AI-First"]; return `<button class="seg-btn ${i===state.headlineIdx?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.headlineIdx=${i};renderCareer()">${esc(labels[i] || h.stage)}</button>`; }).join("")}</div><div class="copy-box"><div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)} (${hl.text.length}/220 chars)</div><p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-blue">Top LinkedIn Skills Order</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'skills')">📋 Copy</button></div><p class="copy-pre mono small">${esc(brand_kit.skills_order)}</p></div></div>
           <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div><div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div><div style="display:flex;flex-direction:column;gap:7px;">${brand_kit.profile_checklist.map((item) => `<label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);"><input type="checkbox" style="width:auto;margin-top:3px;" ${item.done?"checked":""} onchange="toggleProfileCheck('${esc(item.id)}')" /><span class="small" style="${item.done?"text-decoration:line-through;color:var(--muted);":""}">${esc(item.item)}</span></label>`).join("")}</div></div>
-          <div class="surface-card stagger" style="--i:3;"><h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div></div>
+          <div class="surface-card stagger" style="--i:3;">
+            <div class="section-bar" style="margin-bottom:8px;"><div><h3 class="section-title">Auto-Drafted Build-in-Public Synthesizer</h3><div class="small muted">Generated live from your completed Week blocks &amp; logged hours</div></div><button class="btn btn-primary btn-sm" onclick="copyAutoDevlog()">📋 Copy Draft</button></div>
+            <div class="seg-bar" style="margin-bottom:10px;"><button class="seg-btn ${state.devlogTab==="li"?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.devlogTab='li';renderCareer()">📣 LinkedIn Post</button><button class="seg-btn ${state.devlogTab==="md"?"active":""}" style="padding:5px 10px;font-size:12px;" onclick="state.devlogTab='md';renderCareer()">📝 GitHub Devlog (.md)</button></div>
+            <div class="copy-box" style="margin-bottom:14px;"><p class="copy-pre small mono">${esc(getAutoDevlogText())}</p></div>
+            <h3 class="section-title" style="margin-bottom:10px;">About, Experience &amp; Outreach Copy</h3><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">About Section</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'about')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.about_section)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-amber">Salesforce Experience Bullets</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'exp')">📋 Copy</button></div><p class="copy-pre small">${esc(expText)}</p></div><div class="copy-box"><div class="copy-head"><span class="badge badge-blue">Week 1 Post Starter</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'post1')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.post1_template)}</p></div><div class="copy-box" style="margin-bottom:0;"><div class="copy-head"><span class="badge badge-green">Cold Outreach Template</span><button class="btn btn-outline btn-sm" onclick="copyText(0, 'outreach')">📋 Copy</button></div><p class="copy-pre small">${esc(brand_kit.outreach_template)}</p></div>
+          </div>
         </div>
       </div>
     ` : state.careerTab === "pipeline" ? `
