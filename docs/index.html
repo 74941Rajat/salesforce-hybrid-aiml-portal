@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hybrid AI/ML Career Portal — Salesforce Dev to ₹42-70 LPA</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">AI</div>
+        <div>
+          <div class="brand-title">Hybrid ML+GenAI</div>
+          <div class="brand-sub">72-Week Career Switch</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-view="hub">
+          <span class="nav-icon">🏠</span><span>Today &amp; Hub</span>
+        </button>
+        <button class="nav-item" data-view="roadmap">
+          <span class="nav-icon">🗓️</span><span>72-Week Roadmap</span>
+        </button>
+        <button class="nav-item" data-view="brand">
+          <span class="nav-icon">📣</span><span>Brand &amp; Marketing</span>
+        </button>
+        <button class="nav-item" data-view="gates">
+          <span class="nav-icon">🎓</span><span>Certs &amp; Proof Gates</span>
+        </button>
+        <button class="nav-item" data-view="projects">
+          <span class="nav-icon">🚀</span><span>4 Hybrid Projects</span>
+        </button>
+        <button class="nav-item" data-view="dsa">
+          <span class="nav-icon">⚡</span><span>DSA &amp; 18 SysDesigns</span>
+          <span class="nav-badge hidden" id="badgeOverdue">0</span>
+        </button>
+        <button class="nav-item" data-view="pipeline">
+          <span class="nav-icon">💼</span><span>₹42-70L Pipeline &amp; Backup</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="goal-card">
+          <div class="goal-row">
+            <span class="muted">72-Week Progress</span>
+            <strong id="sidePct">0%</strong>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="sideBar" style="width:0%"></div></div>
+          <div class="goal-sub" id="sideTasks">0 / 1,512 tasks</div>
+        </div>
+        <div class="sidebar-actions">
+          <button class="btn btn-ghost btn-sm" id="btnTheme">🌙 Dark</button>
+          <button class="btn btn-outline btn-sm" id="btnQuickBackup">⬇ Backup</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="btnMenu">☰</button>
+          <div>
+            <h1 class="page-title" id="pageTitle">Today &amp; Hub</h1>
+            <p class="page-sub" id="pageSub">Salesforce (3 yrs) -> Hybrid ML + GenAI Engineer (₹42-70 LPA Target)</p>
+          </div>
+        </div>
+        <div class="topbar-pills">
+          <span class="pill pill-streak" id="pillStreak">🔥 0d Streak</span>
+          <span class="pill pill-pace" id="pillPace">⏱ 0.0 hrs/wk</span>
+          <span class="pill pill-week" id="pillWeek">Week 01</span>
+        </div>
+      </header>
+
+      <div class="timer-banner hidden" id="timerBanner">
+        <div class="timer-left">
+          <span class="pulse-dot"></span>
+          <div>
+            <div class="timer-label">ACTIVE FOCUS TIMER</div>
+            <div class="timer-task" id="timerTaskTitle">...</div>
+          </div>
+        </div>
+        <div class="timer-right">
+          <div class="timer-clock" id="timerClock">00:00:00</div>
+          <button class="btn btn-success btn-sm" id="btnTimerDone">✓ Complete</button>
+          <button class="btn btn-amber btn-sm" id="btnTimerPause">⏸ Pause &amp; Log</button>
+          <button class="btn btn-ghost btn-sm" id="btnTimerCancel">✕ Cancel</button>
+        </div>
+      </div>
+
+      <main class="content-area">
+        <section class="view active" id="view-hub"></section>
+        <section class="view" id="view-roadmap"></section>
+        <section class="view" id="view-brand"></section>
+        <section class="view" id="view-gates"></section>
+        <section class="view" id="view-projects"></section>
+        <section class="view" id="view-dsa"></section>
+        <section class="view" id="view-pipeline"></section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">Edit</h3>
+        <button class="icon-btn" id="btnModalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
