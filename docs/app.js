@@ -525,11 +525,20 @@ function getCopilotRawText(mode) {
 }
 
 function highlightPythonHTML(code) {
-  return esc(code)
-    .replace(/\b(from|import|class|def|return|for|in|if)\b/g, `<span style="color:#c084fc;font-weight:700;">$1</span>`)
-    .replace(/(#[^\n]*)/g, `<span style="color:#64748b;font-style:italic;">$1</span>`)
-    .replace(/(@\w+)/g, `<span style="color:#38bdf8;font-weight:700;">$1</span>`)
-    .replace(/\b(str|float|list|bool|None)\b/g, `<span style="color:#34d399;">$1</span>`);
+  const rx = /(#[^\n]*)|(@\w+)|\b(from|import|class|def|return|for|in|if|and|or|not|None|True|False)\b|\b(str|float|int|list|dict|bool)\b|("[^"\n]*"|'[^'\n]*')/g;
+  let out = "", last = 0, m;
+  while ((m = rx.exec(code)) !== null) {
+    out += esc(code.slice(last, m.index));
+    const tok = esc(m[0]);
+    if (m[1]) out += `<span style="color:#94a3b8;font-style:italic;">${tok}</span>`;
+    else if (m[2]) out += `<span style="color:#38bdf8;font-weight:700;">${tok}</span>`;
+    else if (m[3]) out += `<span style="color:#c084fc;font-weight:700;">${tok}</span>`;
+    else if (m[4]) out += `<span style="color:#34d399;">${tok}</span>`;
+    else if (m[5]) out += `<span style="color:#fde047;">${tok}</span>`;
+    last = rx.lastIndex;
+  }
+  out += esc(code.slice(last));
+  return out;
 }
 
 function copyCopilotSnippet() {
@@ -572,7 +581,7 @@ function renderDualRingHUD(outerPct, innerPct, weekNum, xpRank) {
         <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="6.5" />
         <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="#f59e0b" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${cIn.toFixed(1)}" stroke-dashoffset="${iOff.toFixed(1)}" transform="rotate(-90 68 68)" />
         <text x="68" y="65" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" font-weight="800" fill="#ffffff">${innerPct}%</text>
-        <text x="68" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="#bae6fd">W${String(weekNum).padStart(2,"0")} · ${outerPct}%</text>
+        <text x="68" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" fill="#bae6fd">W${String(weekNum).padStart(2,"0")} · ALL ${outerPct}%</text>
       </svg>
       <div class="mono" style="font-size:10.5px;font-weight:700;color:#e0f2fe;letter-spacing:0.04em;">${esc(xpRank)}</div>
     </div>
