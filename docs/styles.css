@@ -295,6 +295,10 @@ h1, h2, h3, h4, .brand-name {
   gap: 18px;
   align-items: start;
 }
+.split-layout > *, .studio-split > * {
+  min-width: 0;
+  max-width: 100%;
+}
 .studio-split {
   display: grid;
   grid-template-columns: 390px minmax(0, 1fr);
@@ -508,6 +512,9 @@ h1, h2, h3, h4, .brand-name {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .phase-pills {
   display: flex;
@@ -542,6 +549,7 @@ h1, h2, h3, h4, .brand-name {
   flex-direction: column;
   gap: 4px;
   width: 100%;
+  min-width: 0;
   text-align: left;
   padding: 8px 10px;
   border-radius: 9px;
@@ -652,6 +660,9 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
   justify-content: space-between;
   gap: 10px;
 }
+.project-card .card-head {
+  padding-right: 48px;
+}
 .project-num {
   position: absolute;
   top: 10px;
@@ -734,19 +745,19 @@ table.data-table tr:last-child td { border-bottom: none; }
 .toast { background: #1e1b4b; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); }
 
 @media (max-width: 1220px) {
-  .bento-hero { grid-template-columns: 1fr 1fr; }
+  .bento-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .hero-ink-card { grid-column: 1 / -1; }
   .phase-stepper { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pattern-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 960px) {
-  .bento-workbench, .split-layout, .studio-split, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .bento-workbench, .split-layout, .studio-split, .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
   .week-rail { position: static; max-height: none; }
   .week-rail-list { max-height: 220px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
   .header-inner { padding: 10px 14px 0; }
   .workspace { padding: 16px 14px 48px; }
-  .bento-hero, .phase-stepper, .grid-4, .form-grid, .pattern-grid, .week-rail-list { grid-template-columns: 1fr; }
+  .bento-hero, .phase-stepper, .grid-4, .form-grid, .pattern-grid, .week-rail-list { grid-template-columns: minmax(0, 1fr); }
 }

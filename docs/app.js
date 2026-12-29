@@ -646,9 +646,10 @@ function renderBrand() {
             <button class="btn btn-primary btn-sm" onclick="copyText(${state.headlineIdx}, 'headline')">📋 Copy Headline</button>
           </div>
           <div class="subtabs" style="margin-bottom:10px;">
-            ${brand_kit.headlines.map((h, i) => `
-              <button class="subtab ${i === state.headlineIdx ? "active" : ""}" style="padding:5px 12px;font-size:12px;" onclick="state.headlineIdx=${i};renderBrand()">${esc(h.stage.split(" ")[0])} ${esc(h.stage.split(" ")[1] || "")}</button>
-            `).join("")}
+            ${brand_kit.headlines.map((h, i) => {
+              const labels = ["P1-2 · Default", "P1-2 · 3 Yrs Scale", "P3+ · Hybrid ML+GenAI", "P4+ · AI-First"];
+              return `<button class="subtab ${i === state.headlineIdx ? "active" : ""}" style="padding:5px 12px;font-size:12px;" onclick="state.headlineIdx=${i};renderBrand()">${esc(labels[i] || h.stage)}</button>`;
+            }).join("")}
           </div>
           <div class="copy-box" style="margin-bottom:10px;">
             <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)}</div>
