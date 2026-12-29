@@ -3,20 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CareerOS — Hybrid ML + GenAI Engineering Studio</title>
+  <title>CareerOS ULTRA — Hybrid ML + GenAI Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
   <div class="app">
     <header class="navbar">
       <div class="navbar-inner">
         <div class="brand" onclick="switchView('hub')" role="button" tabindex="0">
           <div class="logo-mark">OS</div>
           <div class="brand-meta">
-            <div class="brand-title">CareerOS <span class="ver-tag">PRO</span></div>
+            <div class="brand-title">CareerOS <span class="ver-tag">ULTRA</span></div>
             <div class="brand-sub">Salesforce → ₹42–70L Hybrid ML + GenAI</div>
           </div>
         </div>
@@ -36,8 +42,9 @@
             <span>⌘ Search</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <span class="xp-chip mono" id="pillXP" title="Current Engineering Rank & Experience Points">L1 · 0 XP</span>
           <span class="streak-chip" id="pillStreak" title="Active Study Streak">🔥 0d</span>
-          <button class="theme-pill" id="btnTheme" title="Toggle Night Vision / Daylight Mode (Shortcut: D)">🌙 Night</button>
+          <button class="theme-pill" id="btnTheme" title="Toggle Night Vision / Day Studio (Shortcut: D)">🌙 Night</button>
         </div>
       </div>
     </header>
@@ -53,7 +60,9 @@
         </div>
         <div class="focus-bar-right">
           <span class="focus-clock mono" id="timerClock">00:00:00</span>
-          <button class="btn btn-emerald btn-sm" id="btnTimerDone">✓ Complete &amp; Log</button>
+          <button class="btn btn-glass btn-sm" id="btnAudioCycle" onclick="cycleAudioMode()" title="Ambient Web Audio Synthesizer">🎧 Sound: Off</button>
+          <button class="btn btn-glass btn-sm" onclick="openZenOverlay()" title="Full-Screen Deep Work Mode">⛶ Zen</button>
+          <button class="btn btn-emerald btn-sm" id="btnTimerDone">✓ Complete</button>
           <button class="btn btn-amber btn-sm" id="btnTimerPause">⏸ Pause</button>
           <button class="btn btn-glass btn-sm" id="btnTimerCancel">Cancel</button>
         </div>
@@ -72,6 +81,11 @@
       <section class="view" id="view-practice"></section>
       <section class="view" id="view-career"></section>
     </main>
+  </div>
+
+  <!-- Full-Screen Zen Focus Mode Overlay -->
+  <div class="zen-backdrop hidden" id="zenBackdrop">
+    <div class="zen-card" id="zenCard"></div>
   </div>
 
   <!-- Slide-Over Inspector Drawer -->
@@ -108,6 +122,7 @@
     </div>
   </div>
 
+  <div class="confetti-layer" id="confettiLayer" aria-hidden="true"></div>
   <div class="toast-container" id="toastContainer"></div>
   <script src="./app.js"></script>
 </body>

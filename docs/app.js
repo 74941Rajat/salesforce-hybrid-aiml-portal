@@ -1,4 +1,4 @@
-/* CareerOS PRO — Obsidian Night Vision & Advanced Interactive AI Engineering OS */
+/* CareerOS ULTRA — Aurora Day Studio + Obsidian Night Vision + Zen Audio + Radar + DnD Kanban */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
@@ -6,15 +6,17 @@ const state = {
   db: null,
   activeView: "hub",
   snapWeek: 1,
-  heatBlock: 0, // 0 = Weeks 1-18, 1 = Weeks 19-36, 2 = Weeks 37-54, 3 = Weeks 55-72
+  heatBlock: 0,
+  simHrs: 20,
   showCompletedToday: false,
   rmPhase: 1,
   rmWeek: 1,
   rmDay: "ALL",
-  rmMode: "list", // "list" | "kanban"
+  rmMode: "list",
   rmCat: "ALL",
   rmStat: "ALL",
   rmQ: "",
+  dragTaskId: null,
   proveTab: "projects",
   practiceTab: "dsa",
   careerTab: "brand",
@@ -23,7 +25,13 @@ const state = {
   sysFilter: "ALL",
   ctcCalc: { base: 24, bonus: 3, equity4y: 20 },
   timerInterval: null,
+  zenOpen: false,
+  audioMode: "off", // "off" | "brown" | "gamma"
+  audioCtx: null,
+  audioNodes: [],
 };
+
+const DAY_NAMES = ["Day 1 (Mon)", "Day 2 (Tue)", "Day 3 (Wed)", "Day 4 (Thu)", "Day 5 (Fri)", "Day 6 (Sat)", "Day 7 (Sun)"];
 
 function esc(s) {
   return String(s ?? "")
@@ -47,7 +55,23 @@ function toast(msg) {
   el.className = "toast";
   el.textContent = msg;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 2500);
+  setTimeout(() => el.remove(), 2600);
+}
+
+function burstConfetti(cx = window.innerWidth / 2, cy = 120) {
+  const layer = document.getElementById("confettiLayer");
+  if (!layer) return;
+  const colors = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899"];
+  for (let i = 0; i < 16; i++) {
+    const p = document.createElement("div");
+    p.className = "confetti-piece";
+    p.style.left = `${cx + (Math.random() - 0.5) * 80}px`;
+    p.style.top = `${cy + (Math.random() - 0.5) * 24}px`;
+    p.style.background = colors[i % colors.length];
+    p.style.setProperty("--dx", `${Math.round((Math.random() - 0.5) * 160)}px`);
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 950);
+  }
 }
 
 function persist() {
@@ -75,6 +99,7 @@ async function boot() {
   state.snapWeek = firstOpen ? firstOpen.week : 1;
   state.rmWeek = state.snapWeek;
   state.rmPhase = firstOpen ? firstOpen.phase : 1;
+  state.simHrs = Number(state.db.settings.weekly_hrs_target || 20);
   applyTheme(state.db.settings.theme || "light", false);
   refreshAll();
 }
@@ -82,8 +107,73 @@ async function boot() {
 function applyTheme(t, save = false) {
   document.documentElement.setAttribute("data-theme", t);
   const b = document.getElementById("btnTheme");
-  if (b) b.textContent = t === "dark" ? "☀️ Daylight" : "🌙 Night";
+  if (b) b.textContent = t === "dark" ? "☀️ Day" : "🌙 Night";
   if (save) { state.db.settings.theme = t; persist(); }
+}
+
+function stopAudioNodes() {
+  state.audioNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (_) {} });
+  state.audioNodes = [];
+}
+
+function cycleAudioMode() {
+  const order = ["off", "brown", "gamma"];
+  const next = order[(order.indexOf(state.audioMode) + 1) % order.length];
+  setAudioMode(next);
+}
+
+function setAudioMode(mode) {
+  stopAudioNodes();
+  state.audioMode = mode;
+  const labelMap = { off: "🎧 Sound: Off", brown: "🌧 Brown Noise", gamma: "🧠 40Hz Focus" };
+  const btn = document.getElementById("btnAudioCycle");
+  if (btn) btn.textContent = labelMap[mode];
+  const zbtn = document.getElementById("btnZenAudio");
+  if (zbtn) zbtn.textContent = labelMap[mode];
+  if (mode === "off") return;
+
+  try {
+    if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (state.audioCtx.state === "suspended") state.audioCtx.resume();
+    const ctx = state.audioCtx;
+    const master = ctx.createGain();
+    master.gain.value = mode === "brown" ? 0.14 : 0.03;
+    master.connect(ctx.destination);
+
+    if (mode === "brown") {
+      const len = ctx.sampleRate * 4;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const out = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        out[i] = (last + 0.02 * white) / 1.02;
+        last = out[i];
+        out[i] *= 3.2;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 340;
+      src.connect(filter);
+      filter.connect(master);
+      src.start();
+      state.audioNodes.push(src);
+    } else if (mode === "gamma") {
+      const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+      o1.frequency.value = 200; o2.frequency.value = 240;
+      o1.type = "sine"; o2.type = "sine";
+      o1.connect(master); o2.connect(master);
+      o1.start(); o2.start();
+      state.audioNodes.push(o1, o2);
+    }
+    toast(mode === "brown" ? "🌧 Soft Brown Noise active" : "🧠 40Hz Gamma focus tone active");
+  } catch (_) {
+    toast("Audio synth muted by browser policy");
+    state.audioMode = "off";
+  }
 }
 
 function computeStats() {
@@ -126,6 +216,9 @@ function computeStats() {
   const sdDone = sysdesign.filter((s) => s.practiced === "Yes").length;
   const chkDone = brand_kit.profile_checklist.filter((x) => x.done).length;
 
+  const xp = done * 25 + lcSolved * 40 + sdDone * 60 + prjDone * 250 + certsDone * 200;
+  const rank = xp >= 15000 ? "L6 Principal" : xp >= 8000 ? "L5 GenAI" : xp >= 4000 ? "L4 DeepLearn" : xp >= 1500 ? "L3 ML Eng" : xp >= 500 ? "L2 PyBuilder" : "L1 SF Dev";
+
   const p12Pct = Math.round(((phaseStats[1].d + phaseStats[2].d) / Math.max(1, phaseStats[1].t + phaseStats[2].t)) * 100);
   const p34Pct = Math.round(((phaseStats[3].d + phaseStats[4].d) / Math.max(1, phaseStats[3].t + phaseStats[4].t)) * 100);
   const prjPct = Math.round((prjDone / 4) * 100);
@@ -133,7 +226,7 @@ function computeStats() {
   const brandPct = Math.min(100, Math.round((chkDone / brand_kit.profile_checklist.length) * 60 + Math.min(40, (marketing_weekly.posts || 0) * 2)));
 
   return {
-    total: tasks.length, done, byDay, phaseStats,
+    total: tasks.length, done, byDay, phaseStats, xp, rank,
     pct: tasks.length ? Math.round((done / tasks.length) * 1000) / 10 : 0,
     pHrs: Math.round(pHrs * 100) / 100,
     aHrs: Math.round(aHrs * 100) / 100,
@@ -158,6 +251,7 @@ function refreshAll() {
   document.getElementById("sidePct").textContent = `${st.pct}%`;
   document.getElementById("sideBar").style.width = `${Math.min(100, st.pct)}%`;
   document.getElementById("sideTasks").textContent = `${st.done} / ${st.total}`;
+  document.getElementById("pillXP").textContent = `${st.rank} · ${st.xp} XP`;
   document.getElementById("pillStreak").textContent = `🔥 ${st.streak}d`;
   document.getElementById("pillPace").textContent = `${st.pace} hrs/wk`;
   document.getElementById("pillWeek").textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
@@ -177,7 +271,8 @@ function renderTimerBanner() {
   const at = state.db.active_timer;
   if (!at) {
     banner.classList.add("hidden");
-    document.title = "CareerOS — Hybrid ML + GenAI Engineering Studio";
+    document.title = "CareerOS ULTRA — Hybrid ML + GenAI Studio";
+    if (state.zenOpen) closeZenOverlay();
     return;
   }
   const task = state.db.tasks.find((t) => t.id === at.task_id);
@@ -197,9 +292,82 @@ function renderTimerBanner() {
     const str = `${h}:${m}:${s}`;
     document.getElementById("timerClock").textContent = str;
     document.title = `[⏱ ${m}:${s}] CareerOS`;
+    const zc = document.getElementById("zenClock");
+    if (zc) zc.textContent = str;
+    const zarc = document.getElementById("zenRingArc");
+    if (zarc) {
+      const circ = 2 * Math.PI * 56;
+      const frac = targetSec > 0 ? Math.min(1, elapsed / targetSec) : ((elapsed % 3600) / 3600);
+      zarc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2)));
+    }
   };
   tick();
   state.timerInterval = setInterval(tick, 1000);
+}
+
+function openZenOverlay(taskId) {
+  let at = state.db.active_timer;
+  if (!at && taskId) {
+    startTaskTimer(taskId, 25);
+    at = state.db.active_timer;
+  } else if (!at) {
+    const next = computeStats().nextTask;
+    if (next) startTaskTimer(next.id, 25);
+    at = state.db.active_timer;
+  }
+  const task = at ? state.db.tasks.find((t) => t.id === at.task_id) : null;
+  if (!task) return;
+  state.zenOpen = true;
+  const circ = (2 * Math.PI * 56).toFixed(2);
+  const labelMap = { off: "🎧 Sound: Off", brown: "🌧 Brown Noise", gamma: "🧠 40Hz Focus" };
+
+  document.getElementById("zenCard").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
+      <span class="badge badge-blue">DEEP WORK ZEN MODE · W${String(task.week).padStart(2,"0")}</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-glass btn-sm" id="btnZenAudio" onclick="cycleAudioMode()">${labelMap[state.audioMode]}</button>
+        <button class="btn btn-glass btn-sm" onclick="closeZenOverlay()">Exit Zen (Esc)</button>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-bottom:20px;">
+      <div style="position:relative;width:136px;height:136px;flex-shrink:0;">
+        <svg width="136" height="136" viewBox="0 0 136 136">
+          <circle cx="68" cy="68" r="56" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="8"/>
+          <circle id="zenRingArc" cx="68" cy="68" r="56" fill="none" stroke="#38bdf8" stroke-width="8"
+            stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" transform="rotate(-90 68 68)" />
+        </svg>
+        <div id="zenClock" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;">00:25:00</div>
+      </div>
+      <div style="flex:1;min-width:220px;">
+        <div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:4px;">${esc(task.category)} · ${esc(task.day_name)}</div>
+        <h2 style="margin:0 0 8px;font-size:21px;line-height:1.25;">${esc(task.topic)}</h2>
+        <p class="small" style="color:#cbd5e1;margin:0 0 10px;">${esc(task.description)}</p>
+        <div class="small" style="background:rgba(15,23,42,0.5);padding:8px 11px;border-radius:9px;border:1px solid rgba(255,255,255,0.12);">✅ <strong>Done when:</strong> ${esc(task.done_when)}</div>
+      </div>
+    </div>
+    <div class="form-field">
+      <label style="color:#94a3b8;">Live Session Scratchpad (auto-saves to task notes)</label>
+      <textarea id="zenNotes" rows="3" style="background:#0f172a;color:#f8fafc;border-color:rgba(148,163,184,0.28);" placeholder="Jot formulas, mistakes, or insights as you learn...">${esc(task.notes)}</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:12px;">
+      <button class="btn btn-glass" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerCancel').click();">Cancel Timer</button>
+      <button class="btn btn-amber" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerPause').click();">⏸ Pause &amp; Save</button>
+      <button class="btn btn-emerald" onclick="saveZenNotes(${task.id});document.getElementById('btnTimerDone').click();">✓ Complete Task (+25 XP)</button>
+    </div>
+  `;
+  document.getElementById("zenBackdrop").classList.remove("hidden");
+  renderTimerBanner();
+}
+
+function saveZenNotes(taskId) {
+  const t = state.db.tasks.find((x) => x.id === taskId);
+  const el = document.getElementById("zenNotes");
+  if (t && el) { t.notes = el.value; persist(); }
+}
+
+function closeZenOverlay() {
+  state.zenOpen = false;
+  document.getElementById("zenBackdrop").classList.add("hidden");
 }
 
 function switchView(v) {
@@ -230,7 +398,7 @@ function cleanRowHTML(t, startStr) {
   return `
     <div class="${cls.join(" ")}">
       <div class="row-left" onclick="openTaskDrawer(${t.id})">
-        <button class="circle-check" title="${t.done ? "Mark pending" : "Mark done"}" onclick="event.stopPropagation();toggleTask(${t.id})">${t.done ? "✓" : ""}</button>
+        <button class="circle-check" title="${t.done ? "Mark pending" : "Mark done"}" onclick="event.stopPropagation();toggleTask(${t.id}, event)">${t.done ? "✓" : ""}</button>
         <div class="row-text">
           <div class="row-title">${esc(t.topic)}</div>
           <div class="row-meta">
@@ -249,10 +417,8 @@ function cleanRowHTML(t, startStr) {
   `;
 }
 
-// Pure SVG 5-Axis Hiring Readiness Radar
 function renderRadarSVG(axes) {
-  const cx = 96, cy = 92, maxR = 62;
-  const n = axes.length;
+  const cx = 96, cy = 92, maxR = 62, n = axes.length;
   const pt = (idx, frac) => {
     const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
     return [cx + Math.cos(ang) * maxR * frac, cy + Math.sin(ang) * maxR * frac];
@@ -266,7 +432,7 @@ function renderRadarSVG(axes) {
     const [ex, ey] = pt(i, 1);
     const [lx, ly] = pt(i, 1.24);
     svg += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
-    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)">${esc(ax.short || ax.label)}</text>`;
+    svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">${esc(ax.short)}</text>`;
   });
   const dataPoly = axes.map((ax, i) => pt(i, Math.max(0.14, ax.pct / 100)).map((v) => v.toFixed(1)).join(",")).join(" ");
   svg += `<polygon points="${dataPoly}" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="2" />`;
@@ -292,6 +458,7 @@ function renderWeekBarSVG(wkNum) {
   const w = 440, h = 156, pL = 30, pB = 24, pT = 10, pR = 8;
   const cW = w - pL - pR, cH = h - pB - pT, slot = cW / 7, bw = 13;
   let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">`;
+  svg += `<defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="var(--primary-2)"/></linearGradient></defs>`;
   for (let i = 0; i <= 4; i++) {
     const val = (maxV / 4) * i;
     const y = pT + cH - (val / maxV) * cH;
@@ -302,11 +469,30 @@ function renderWeekBarSVG(wkNum) {
     const cx = pL + i * slot + slot / 2;
     const hp = (d.p / maxV) * cH, ha = (d.a / maxV) * cH;
     svg += `<rect x="${cx - bw - 1.5}" y="${pT + cH - hp}" width="${bw}" height="${hp}" rx="4" fill="var(--chart-plan)"><title>Planned: ${d.p.toFixed(2)}h</title></rect>`;
-    svg += `<rect x="${cx + 1.5}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="var(--chart-act)"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
+    svg += `<rect x="${cx + 1.5}" y="${pT + cH - ha}" width="${bw}" height="${ha}" rx="4" fill="url(#barGrad)"><title>Actual: ${d.a.toFixed(2)}h</title></rect>`;
     svg += `<text x="${cx}" y="${h - 6}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${d.label}</text>`;
   });
   svg += `</svg>`;
   return svg;
+}
+
+function updatePaceForecast(val) {
+  const hrs = Number(val || 20);
+  state.simHrs = hrs;
+  const st = computeStats();
+  const remHrs = Math.max(0, st.pHrs - st.aHrs);
+  const remWeeks = Math.max(1, Math.ceil(remHrs / hrs));
+  const finishDt = addDays(st.todayStr, remWeeks * 7);
+  const applyHrsRem = Math.max(0, state.db.tasks.filter((t) => t.week <= 47 && !t.done).reduce((a, b) => a + b.planned_hrs, 0));
+  const applyWks = Math.max(1, Math.ceil(applyHrsRem / hrs));
+  const applyDt = addDays(st.todayStr, applyWks * 7);
+
+  const l = document.getElementById("simHrsVal");
+  const f1 = document.getElementById("simApplyDate");
+  const f2 = document.getElementById("simEndDate");
+  if (l) l.textContent = `${hrs} hrs/wk`;
+  if (f1) f1.textContent = `${applyDt} (${applyWks}w)`;
+  if (f2) f2.textContent = `${finishDt} (${remWeeks}w)`;
 }
 
 function renderHeatmapHTML(st) {
@@ -322,7 +508,7 @@ function renderHeatmapHTML(st) {
       const hrs = info ? info.hrs : 0;
       const lvl = hrs >= 2.5 ? "l3" : hrs >= 1.2 ? "l2" : (info && info.dn > 0) ? "l1" : "";
       const tip = info ? `Day ${absD} (${dt}) · ${info.dn}/${info.tot} done · ${hrs.toFixed(2)}h` : `Day ${absD}`;
-      cells += `<button class="heat-cell ${lvl}" title="${esc(tip)}" onclick="state.rmWeek=${w};state.rmPhase=${Math.ceil(w<=6?1:w<=20?2:w<=34?3:w<=50?4:w<=62?5:6)};state.rmDay='${d}';switchView('roadmap')"></button>`;
+      cells += `<button class="heat-cell ${lvl}" title="${esc(tip)}" onclick="state.rmWeek=${w};state.rmPhase=${w<=6?1:w<=20?2:w<=34?3:w<=50?4:w<=62?5:6};state.rmDay='${d}';switchView('roadmap')"></button>`;
     }
     cols += `<div class="heat-col">${cells}</div>`;
   }
@@ -331,9 +517,9 @@ function renderHeatmapHTML(st) {
       <div class="section-bar" style="margin-bottom:10px;">
         <div>
           <h3 class="section-title">Study Consistency Matrix (Weeks ${String(startWk).padStart(2,"0")}–${String(endWk).padStart(2,"0")})</h3>
-          <div class="small muted">Click any day square to inspect its tasks · Best streak: ${st.bestStreak}d</div>
+          <div class="small muted">Click any day square to inspect tasks · Best streak: ${st.bestStreak}d</div>
         </div>
-        <div style="display:flex;gap:4px;">
+        <div style="display:flex;gap:4px;flex-wrap:wrap;">
           ${[0,1,2,3].map((b) => `<button class="btn btn-sm ${state.heatBlock===b?"btn-primary":"btn-outline"}" onclick="state.heatBlock=${b};renderHub()">W${b*18+1}–${Math.min(72,(b+1)*18)}</button>`).join("")}
         </div>
       </div>
@@ -343,7 +529,7 @@ function renderHeatmapHTML(st) {
 }
 
 // =========================================================================
-// VIEW 1: TODAY (SPOTLIGHT + POMODORO + RADAR + ACTIVITY HEATMAP)
+// VIEW 1: TODAY
 // =========================================================================
 function renderHub() {
   const st = computeStats();
@@ -376,7 +562,7 @@ function renderHub() {
           <div class="spotlight-card">
             <div class="spot-top">
               <span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span>
-              <span class="badge" style="background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.2);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span>
+              <span class="badge" style="background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.22);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span>
             </div>
             <h2 class="spot-title">${esc(spot.topic)}</h2>
             <p class="spot-desc">${esc(spot.description)}</p>
@@ -384,7 +570,8 @@ function renderHub() {
             <div class="spot-actions">
               <button class="btn btn-white" onclick="startTaskTimer(${spot.id})">▶ Start Timer</button>
               <button class="btn btn-glass" onclick="startTaskTimer(${spot.id}, 25)">🍅 25m Sprint</button>
-              <button class="btn btn-emerald" onclick="toggleTask(${spot.id})">✓ Mark Done</button>
+              <button class="btn btn-glass" onclick="openZenOverlay(${spot.id})">⛶ Zen Mode</button>
+              <button class="btn btn-emerald" onclick="toggleTask(${spot.id}, event)">✓ Mark Done</button>
               <button class="btn btn-glass" onclick="openTaskDrawer(${spot.id})">Notes</button>
             </div>
           </div>
@@ -397,7 +584,7 @@ function renderHub() {
         <div class="clean-list" style="margin-bottom:16px;">
           ${remainingOpen.length > 0
             ? remainingOpen.map((t) => cleanRowHTML(t, st.startStr)).join("")
-            : `<div class="surface-card small muted">All Week ${st.currentWeek} tasks complete! Verify Phase ${st.currentPhase} Exit Test before advancing.</div>`
+            : `<div class="surface-card small muted">Week ${st.currentWeek} complete! Verify Phase ${st.currentPhase} Exit Test before advancing.</div>`
           }
         </div>
 
@@ -427,12 +614,19 @@ function renderHub() {
           <div class="radar-wrap">
             ${renderRadarSVG(st.radarAxes)}
             <div class="radar-legend">
-              ${st.radarAxes.map((ax) => `
-                <div class="radar-leg-row">
-                  <span class="muted">${esc(ax.label)}</span>
-                  <strong class="mono">${ax.pct}%</strong>
-                </div>
-              `).join("")}
+              ${st.radarAxes.map((ax) => `<div class="radar-leg-row"><span class="muted">${esc(ax.label)}</span><strong class="mono">${ax.pct}%</strong></div>`).join("")}
+            </div>
+          </div>
+
+          <div class="forecast-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;">
+              <strong>Velocity Forecaster</strong>
+              <span class="badge badge-blue mono" id="simHrsVal">${state.simHrs} hrs/wk</span>
+            </div>
+            <input type="range" min="10" max="40" step="2" value="${state.simHrs}" oninput="updatePaceForecast(this.value)" aria-label="Simulate weekly study hours" />
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:6px;" class="muted">
+              <span>Apply Window (W47): <strong class="mono" id="simApplyDate" style="color:var(--text);">...</strong></span>
+              <span>₹42–70L Ready: <strong class="mono" id="simEndDate" style="color:var(--primary);">...</strong></span>
             </div>
           </div>
         </div>
@@ -458,11 +652,32 @@ function renderHub() {
       </div>
     </div>
   `;
+  updatePaceForecast(state.simHrs);
 }
 
 // =========================================================================
-// VIEW 2: ROADMAP (PHASE -> PHASE WEEKS -> DAY LIST OR 7-DAY KANBAN BOARD)
+// VIEW 2: ROADMAP (PHASE -> WEEKS -> LIST OR DRAG-AND-DROP 7-DAY KANBAN)
 // =========================================================================
+function onKanbanDragStart(ev, id) {
+  state.dragTaskId = id;
+  ev.dataTransfer.effectAllowed = "move";
+}
+
+function onKanbanDrop(ev, targetDayNum) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove("drag-over");
+  const t = state.db.tasks.find((x) => x.id === state.dragTaskId);
+  if (!t || t.day_in_week === targetDayNum) return;
+  t.day_in_week = targetDayNum;
+  t.day_name = DAY_NAMES[targetDayNum - 1];
+  t.abs_day = (t.week - 1) * 7 + targetDayNum;
+  t.day_offset = t.abs_day - 1;
+  state.dragTaskId = null;
+  persist();
+  toast(`Moved to ${t.day_name}`);
+  refreshAll();
+}
+
 function renderRoadmap() {
   const activeId = document.activeElement?.id;
   const selStart = activeId === "rmQ" ? document.activeElement.selectionStart : null;
@@ -496,7 +711,7 @@ function renderRoadmap() {
     <div class="page-head">
       <div>
         <h1 class="page-h1">72-Week Mastery Roadmap</h1>
-        <p class="page-lead">Phase → Week → Day List or 7-Day Kanban Board · Press Ctrl+K anytime to jump.</p>
+        <p class="page-lead">Phase → Week → Day List or Drag-and-Drop 7-Day Kanban · Press Ctrl+K anytime.</p>
       </div>
       <span class="badge badge-blue mono">${st.done} / ${st.total} done (${st.pct}%)</span>
     </div>
@@ -520,10 +735,7 @@ function renderRoadmap() {
 
     <div class="toolbar">
       <input type="text" class="grow" id="rmQ" placeholder="Search across all 72 weeks (Agentforce, RAG, Karpathy, SHAP)..." value="${esc(state.rmQ)}" />
-      <select id="rmCat">
-        <option value="ALL">All Categories</option>
-        ${cats.map((c) => `<option value="${esc(c)}" ${state.rmCat===c?"selected":""}>${esc(c)}</option>`).join("")}
-      </select>
+      <select id="rmCat"><option value="ALL">All Categories</option>${cats.map((c) => `<option value="${esc(c)}" ${state.rmCat===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
       <select id="rmStat">
         <option value="ALL" ${state.rmStat==="ALL"?"selected":""}>All Status</option>
         <option value="Today" ${state.rmStat==="Today"?"selected":""}>Today</option>
@@ -566,21 +778,23 @@ function renderRoadmap() {
       ` : ""}
 
       ${state.rmMode === "kanban" ? `
+        <div class="small muted" style="margin-bottom:8px;">Tip: Drag &amp; drop cards across Mon–Sun columns to reschedule within the week, or click ○ to mark done.</div>
         <div class="kanban-board">
           ${[1,2,3,4,5,6,7].map((dNum) => {
             const dTasks = filtered.filter((x) => x.day_in_week === dNum);
             const lbl = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][dNum - 1];
             const dn = dTasks.filter((x) => x.done).length;
             return `
-              <div class="kanban-col">
+              <div class="kanban-col" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="onKanbanDrop(event, ${dNum})">
                 <div class="kanban-col-head"><span>Day ${dNum} · ${lbl}</span><span class="mono muted">${dn}/${dTasks.length}</span></div>
                 ${dTasks.map((t) => `
-                  <div class="kanban-card ${t.done?"is-done":""}" onclick="openTaskDrawer(${t.id})">
+                  <div class="kanban-card ${t.done?"is-done":""}" draggable="true" ondragstart="onKanbanDragStart(event, ${t.id})" onclick="openTaskDrawer(${t.id})">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
                       <span class="badge">${esc(t.category)}</span>
-                      <span class="small mono muted">${Number(t.planned_hrs).toFixed(1)}h</span>
+                      <button class="circle-check" style="width:18px;height:18px;font-size:10px;${t.done?"background:var(--emerald);border-color:transparent;color:#fff;":""}" onclick="event.stopPropagation();toggleTask(${t.id}, event)">${t.done?"✓":""}</button>
                     </div>
                     <div style="font-size:12.5px;font-weight:700;line-height:1.3;">${esc(t.topic)}</div>
+                    <div class="small mono muted">${Number(t.planned_hrs).toFixed(1)}h</div>
                   </div>
                 `).join("")}
               </div>
@@ -592,18 +806,14 @@ function renderRoadmap() {
           <button class="day-tab ${state.rmDay==="ALL"?"active":""}" onclick="state.rmDay='ALL';renderRoadmap()">All 7 Days</button>
           ${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((lbl, idx) => `<button class="day-tab ${Number(state.rmDay)===idx+1?"active":""}" onclick="state.rmDay='${idx+1}';renderRoadmap()">Day ${idx+1} · ${lbl}</button>`).join("")}
         </div>
-        <div class="clean-list">
-          ${filtered.map((t) => cleanRowHTML(t, st.startStr)).join("")}
-        </div>
+        <div class="clean-list">${filtered.map((t) => cleanRowHTML(t, st.startStr)).join("")}</div>
       `}
     ` : `
       <div class="alert-pill alert-blue">
         <span>Found <strong>${filtered.length} matching tasks</strong> across all 72 weeks.</span>
         <button class="btn btn-primary btn-sm" onclick="state.rmQ='';state.rmCat='ALL';state.rmStat='ALL';renderRoadmap()">Back to Week View</button>
       </div>
-      <div class="clean-list">
-        ${filtered.length > 0 ? filtered.map((t) => cleanRowHTML(t, st.startStr)).join("") : `<div class="surface-card small muted">No tasks match your search.</div>`}
-      </div>
+      <div class="clean-list">${filtered.length > 0 ? filtered.map((t) => cleanRowHTML(t, st.startStr)).join("") : `<div class="surface-card small muted">No tasks match your search.</div>`}</div>
     `}
   `;
 
@@ -640,12 +850,7 @@ function renderProve() {
       <div class="grid-2">
         ${projects.map((p, idx) => {
           const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-blue";
-          const checks = [
-            ["Repo", !!p.repo_url],
-            ["Demo", !!p.demo_url],
-            ["Benchmark", !!p.actual_metric],
-            ["Article", !!p.article_url],
-          ];
+          const checks = [["Repo", !!p.repo_url], ["Demo", !!p.demo_url], ["Benchmark", !!p.actual_metric], ["Article", !!p.article_url]];
           return `
             <div class="surface-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
               <div>
@@ -716,7 +921,7 @@ function renderProve() {
                   const ok = !!proof_passed[key];
                   return `
                     <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;padding:7px 9px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);">
-                      <input type="checkbox" style="width:auto;margin-top:3px;" ${ok ? "checked" : ""} onchange="toggleProof('${key}')" />
+                      <input type="checkbox" style="width:auto;margin-top:3px;" ${ok ? "checked" : ""} onchange="toggleProof('${key}', event)" />
                       <span style="${ok ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(pt)}</span>
                     </label>
                   `;
@@ -735,8 +940,9 @@ function updateCertStatus(id, val) {
   if (c) { c.status = val; persist(); toast("🎓 Certification updated!"); refreshAll(); }
 }
 
-function toggleProof(key) {
+function toggleProof(key, ev) {
   state.db.proof_passed[key] = !state.db.proof_passed[key];
+  if (state.db.proof_passed[key] && ev) burstConfetti(ev.clientX, ev.clientY);
   persist();
   renderProve();
 }
@@ -850,7 +1056,7 @@ function renderPractice() {
       </div>
       <div class="surface-card table-wrap">
         <table class="clean-table">
-          <thead><tr><th>ID</th><th>Category</th><th>When</th><th>System Design Case</th><th>Trade-Offs &amp; Metrics</th><th>Practiced</th><th>Mocked</th><th>Conf</th><th>Log</th></tr></thead>
+          <thead><tr><th>ID</th><th>Category</th><th>When</th><th>System Design Case</th><th>Trade-Offs &amp; Metrics</th><th>Practiced</th><th>Mocked</th><th>Conf</th><th>Drill</th></tr></thead>
           <tbody>
             ${sysdesign.filter(x => state.sysFilter === "ALL" || x.category === state.sysFilter).map((s) => `
               <tr>
@@ -862,7 +1068,7 @@ function renderPractice() {
                 <td><span class="badge ${s.practiced==="Yes"?"badge-green":"badge"}">${esc(s.practiced)}</span></td>
                 <td><span class="badge ${s.mocked==="Yes"?"badge-green":"badge"}">${esc(s.mocked)}</span></td>
                 <td class="mono">${s.confidence ? `${s.confidence}/5` : "—"}</td>
-                <td><button class="btn btn-outline btn-sm" onclick="openSDModal('${esc(s.id)}')">Edit</button></td>
+                <td><button class="btn btn-outline btn-sm" onclick="openSDModal('${esc(s.id)}')">Drill / Log</button></td>
               </tr>
             `).join("")}
           </tbody>
@@ -880,7 +1086,7 @@ function renderPractice() {
 }
 
 // =========================================================================
-// VIEW 5: CAREER & BRAND (+ OFFER CTC SIMULATOR)
+// VIEW 5: CAREER & BRAND (+ LIVE LINKEDIN PROFILE PREVIEW & CTC SIMULATOR)
 // =========================================================================
 function updateCtcOutput() {
   const b = Number(document.getElementById("calcBase")?.value || 0);
@@ -893,14 +1099,11 @@ function updateCtcOutput() {
   if (out) out.textContent = `₹${total} LPA`;
   if (tag) {
     if (total >= state.db.settings.target_lpa) {
-      tag.textContent = "Hybrid Target Band (₹42-70L)";
-      tag.className = "badge badge-green";
+      tag.textContent = "Hybrid Target Band (₹42-70L)"; tag.className = "badge badge-green";
     } else if (total >= state.db.settings.floor_lpa) {
-      tag.textContent = "Strong Step-1 Offer";
-      tag.className = "badge badge-blue";
+      tag.textContent = "Strong Step-1 Offer"; tag.className = "badge badge-blue";
     } else {
-      tag.textContent = "Below Step-1 Floor — Negotiate Up";
-      tag.className = "badge badge-amber";
+      tag.textContent = "Below Step-1 Floor — Negotiate Up"; tag.className = "badge badge-amber";
     }
   }
 }
@@ -926,22 +1129,34 @@ function renderCareer() {
 
   document.getElementById("view-career").innerHTML = `
     <div class="page-head">
-      <div><h1 class="page-h1">Career &amp; Brand</h1><p class="page-lead">LinkedIn positioning kit, ₹42–70L offer pipeline, CTC calculator &amp; backups.</p></div>
+      <div><h1 class="page-h1">Career &amp; Brand</h1><p class="page-lead">Live LinkedIn preview, positioning kit, ₹42–70L pipeline &amp; CTC simulator.</p></div>
     </div>
 
     <div class="seg-bar">
-      <button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Kit &amp; Templates</button>
-      <button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Offer Pipeline</button>
+      <button class="seg-btn ${state.careerTab==="brand"?"active":""}" onclick="state.careerTab='brand';renderCareer()">📣 LinkedIn Studio</button>
+      <button class="seg-btn ${state.careerTab==="pipeline"?"active":""}" onclick="state.careerTab='pipeline';renderCareer()">💼 ₹42–70L Pipeline</button>
       <button class="seg-btn ${state.careerTab==="backup"?"active":""}" onclick="state.careerTab='backup';renderCareer()">⚙ Settings &amp; Export</button>
     </div>
 
     ${state.careerTab === "brand" ? `
       <div class="grid-2" style="align-items:start;">
         <div style="display:flex;flex-direction:column;gap:16px;">
-          <div class="surface-card">
-            <div class="section-bar">
-              <div><h3 class="section-title">LinkedIn Profile Readiness</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div>
+          <div class="li-preview">
+            <div class="li-banner">Python · PyTorch · RAG · LLM Evals · FastAPI</div>
+            <div class="li-body">
+              <div class="li-avatar">YN</div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <strong style="font-size:15.5px;">Your Name</strong> <span class="badge badge-blue">Open to Work (Recruiters Only)</span>
+                  <div style="font-size:13px;font-weight:600;margin-top:4px;color:var(--text);">${esc(hl.text)}</div>
+                  <div class="small muted" style="margin-top:3px;">Pune / Bangalore / Remote · Live Preview (${esc(hl.stage)})</div>
+                </div>
+              </div>
             </div>
+          </div>
+
+          <div class="surface-card">
+            <div class="section-bar"><div><h3 class="section-title">LinkedIn Setup Checklist</h3><div class="small muted">${doneChk} / ${brand_kit.profile_checklist.length} done (${chkPct}%)</div></div></div>
             <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill is-done" style="width:${chkPct}%"></div></div>
             <div style="display:flex;flex-direction:column;gap:7px;">
               ${brand_kit.profile_checklist.map((item) => `
@@ -985,7 +1200,7 @@ function renderCareer() {
               }).join("")}
             </div>
             <div class="copy-box">
-              <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)}</div>
+              <div class="small muted" style="margin-bottom:4px;">${esc(hl.stage)} (${hl.text.length}/220 chars)</div>
               <p class="copy-pre" style="font-size:15px;"><strong>${esc(hl.text)}</strong></p>
             </div>
             <div class="copy-box" style="margin-bottom:0;">
@@ -1014,7 +1229,7 @@ function renderCareer() {
       <div class="surface-card" style="margin-bottom:18px;">
         <div class="section-bar">
           <div><h3 class="section-title">Total Compensation (CTC) Simulator</h3><div class="small muted">Evaluate Base + Bonus + 4-Year RSU/ESOP grant before negotiating</div></div>
-          <div style="display:flex;align-items:center;gap:10px;"><strong class="mono" id="calcTotal" style="font-size:20px;">₹32 LPA</strong><span class="badge badge-blue" id="calcVerdict">Strong Step-1 Offer</span></div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><strong class="mono" id="calcTotal" style="font-size:20px;">₹32 LPA</strong><span class="badge badge-blue" id="calcVerdict">Strong Step-1 Offer</span></div>
         </div>
         <div class="grid-3" style="margin-bottom:0;">
           <div class="form-field" style="margin-bottom:0;"><label>Base Salary (LPA)</label><input type="number" id="calcBase" value="${state.ctcCalc.base}" oninput="updateCtcOutput()" /></div>
@@ -1032,7 +1247,7 @@ function renderCareer() {
 
       <div class="surface-card">
         <div class="section-bar">
-          <div><h3 class="section-title">30–50 Company Outreach &amp; Interview Pipeline</h3><div class="small muted">Never share current CTC first; anchor on role scope &amp; market band.</div></div>
+          <div><h3 class="section-title">30–50 Company Outreach &amp; Interview Pipeline</h3><div class="small muted">Never share current CTC first; anchor on scope &amp; market band.</div></div>
           <button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">+ Add Target Company</button>
         </div>
         ${pipeline.length === 0 ? `
@@ -1069,7 +1284,7 @@ function renderCareer() {
         </div>
         <div class="surface-card">
           <h3 class="section-title" style="margin-bottom:12px;">Backup, Restore &amp; Excel CSV Export</h3>
-          <p class="small muted">Changes save automatically in browser <code>localStorage</code>. Export JSON to transfer across laptop &amp; phone.</p>
+          <p class="small muted">Changes save automatically in browser <code>localStorage</code>. Download a JSON snapshot to move across laptop &amp; phone.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
             <button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button>
             <button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button>
@@ -1102,8 +1317,8 @@ function openTaskDrawer(id) {
       <div class="small muted mono" style="margin-top:4px;">Planned: ${Number(t.planned_hrs).toFixed(2)} hrs</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
-      ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="closeDrawer();startTaskTimer(${t.id})">▶ Start Timer</button><button class="btn btn-outline btn-sm" onclick="closeDrawer();startTaskTimer(${t.id}, 25)">🍅 25m Sprint</button>` : ""}
-      <button class="btn ${t.done ? "btn-outline" : "btn-emerald"} btn-sm" onclick="toggleTask(${t.id});openTaskDrawer(${t.id})">${t.done ? "↩ Mark Pending" : "✓ Mark Done"}</button>
+      ${!t.done && !isRunning ? `<button class="btn btn-primary btn-sm" onclick="closeDrawer();startTaskTimer(${t.id})">▶ Timer</button><button class="btn btn-outline btn-sm" onclick="closeDrawer();openZenOverlay(${t.id})">⛶ Zen 25m</button>` : ""}
+      <button class="btn ${t.done ? "btn-outline" : "btn-emerald"} btn-sm" onclick="toggleTask(${t.id}, event);openTaskDrawer(${t.id})">${t.done ? "↩ Mark Pending" : "✓ Mark Done"}</button>
     </div>
     <div class="form-grid">
       <div class="form-field"><label>Start Time</label><input type="time" id="mSt" value="${esc(t.start_time)}" /></div>
@@ -1124,6 +1339,7 @@ function closeDrawer() { document.getElementById("drawerBackdrop").classList.add
 function saveTaskDrawer(id) {
   const t = state.db.tasks.find((x) => x.id === id);
   if (!t) return;
+  const wasDone = !!t.done;
   t.start_time = document.getElementById("mSt").value;
   t.end_time = document.getElementById("mEn").value;
   t.done = Number(document.getElementById("mDone").value);
@@ -1135,7 +1351,8 @@ function saveTaskDrawer(id) {
     let m = (h2 * 60 + m2) - (h1 * 60 + m1); if (m < 0) m += 1440;
     t.actual_hrs = Math.round((m / 60) * 100) / 100;
   }
-  persist(); closeDrawer(); toast("✓ Log saved!"); refreshAll();
+  if (!wasDone && t.done) burstConfetti();
+  persist(); closeDrawer(); toast(t.done && !wasDone ? "✓ Completed! +25 XP" : "✓ Log saved!"); refreshAll();
 }
 
 function openCmdPalette() {
@@ -1151,14 +1368,15 @@ function renderCmdResults(q) {
   const term = q.trim().toLowerCase();
   const items = [];
   const navActions = [
-    { label: "Today Focus & Readiness Radar", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
-    { label: "72-Week Roadmap (List / Kanban)", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
+    { label: "Today Focus, Radar & Heatmap", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
+    { label: "Open Deep Work Zen Mode (25m + Sound)", meta: "Focus", act: "closeCmdPalette();openZenOverlay()" },
+    { label: "72-Week Roadmap (Day List / DnD Kanban)", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
     { label: "4 Flagship Hybrid Projects & Benchmarks", meta: "Key 3", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
     { label: "6 Rule-of-Proof Phase Exit Tests", meta: "Build & Prove", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
     { label: "LeetCode (159) & 18 System Designs", meta: "Key 4", act: "closeCmdPalette();switchView('practice')" },
-    { label: "LinkedIn Kit & Outreach Templates", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
+    { label: "LinkedIn Preview & Outreach Templates", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Simulator", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
-    { label: "Toggle Night Vision / Daylight Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
+    { label: "Toggle Night Vision / Day Studio Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
   ];
   navActions.filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
 
@@ -1201,8 +1419,7 @@ function toggleProfileCheck(id) {
 
 function bumpMarketing(key, delta) {
   state.db.marketing_weekly[key] = Math.max(0, (state.db.marketing_weekly[key] || 0) + delta);
-  persist();
-  renderCareer();
+  persist(); renderCareer();
 }
 
 function startTaskTimer(id, pomodoroMins = 0) {
@@ -1211,16 +1428,23 @@ function startTaskTimer(id, pomodoroMins = 0) {
   const now = new Date();
   if (!t.start_time) t.start_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
   state.db.active_timer = { task_id: id, started_at: now.toISOString(), target_mins: pomodoroMins || 0 };
-  persist(); toast(pomodoroMins ? `🍅 ${pomodoroMins}m Focus Sprint started!` : "⏱ Focus session started!"); refreshAll();
+  persist(); toast(pomodoroMins ? `🍅 ${pomodoroMins}m Sprint started!` : "⏱ Focus session started!"); refreshAll();
 }
 
-function toggleTask(id) {
+function toggleTask(id, ev) {
   const t = state.db.tasks.find((x) => x.id === id);
   if (!t) return;
   t.done = t.done ? 0 : 1;
   if (t.done && t.actual_hrs == null) t.actual_hrs = t.planned_hrs;
   else if (!t.done && !t.start_time) t.actual_hrs = null;
-  persist(); toast(t.done ? "✓ Completed!" : "Marked pending."); refreshAll();
+  if (t.done) {
+    if (ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY);
+    else burstConfetti();
+    toast("✓ Completed! +25 XP");
+  } else {
+    toast("Marked pending.");
+  }
+  persist(); refreshAll();
 }
 
 function openModal(title, html) {
@@ -1251,6 +1475,7 @@ function saveProjectModal(id) {
   p.repo_url = document.getElementById("pjRepo").value;
   p.demo_url = document.getElementById("pjDemo").value;
   p.article_url = document.getElementById("pjArt").value;
+  if (p.status === "Shipped" || p.status === "Deployed") burstConfetti();
   persist(); closeModal(); toast("🚀 Project updated!"); refreshAll();
 }
 
@@ -1277,32 +1502,37 @@ function openLCModal(id) {
 function saveLC(id) {
   const dt = document.getElementById("lcDt").value;
   const obj = {
-    problem: document.getElementById("lcN").value,
-    pattern: document.getElementById("lcP").value,
-    difficulty: document.getElementById("lcD").value,
-    date: dt, solved_alone: document.getElementById("lcA").value,
+    problem: document.getElementById("lcN").value, pattern: document.getElementById("lcP").value,
+    difficulty: document.getElementById("lcD").value, date: dt, solved_alone: document.getElementById("lcA").value,
     time_min: document.getElementById("lcT").value ? Number(document.getElementById("lcT").value) : null,
-    revisited: document.getElementById("lcR").value,
-    revisit_date: dt ? addDays(dt, 7) : "",
-    key_idea: document.getElementById("lcK").value,
+    revisited: document.getElementById("lcR").value, revisit_date: dt ? addDays(dt, 7) : "", key_idea: document.getElementById("lcK").value,
   };
   if (id) Object.assign(state.db.leetcode.find((x) => x.id === id), obj);
   else {
     const nid = state.db.leetcode.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     state.db.leetcode.unshift({ id: nid, topic_detail: obj.pattern, ...obj });
   }
+  if (obj.solved_alone) burstConfetti();
   persist(); closeModal(); toast("⚡ Saved!"); refreshAll();
 }
 
 function markLCRevised(id) {
   const r = state.db.leetcode.find((x) => x.id === id);
-  if (r) { r.revisited = "Yes"; persist(); toast("✓ Marked revised!"); refreshAll(); }
+  if (r) { r.revisited = "Yes"; burstConfetti(); persist(); toast("✓ Marked revised!"); refreshAll(); }
 }
 
 function openSDModal(id) {
   const s = state.db.sysdesign.find((x) => x.id === id);
   if (!s) return;
-  openModal(`${s.id}: ${s.name}`, `
+  openModal(`Architecture Drill — ${s.id}: ${s.name}`, `
+    <div class="copy-box" style="margin-bottom:12px;">
+      <div class="small" style="margin-bottom:6px;"><strong>6-Pillar Mock Checklist (Verify Out Loud Before Saving):</strong></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;" class="muted">
+        <span>• P95 Latency &amp; Caching</span><span>• Cost Routing &amp; Batching</span>
+        <span>• Eval Metrics &amp; Guardrails</span><span>• RBAC / Prompt Security</span>
+        <span>• Tracing &amp; Telemetry</span><span>• Fallbacks &amp; Scale Bottlenecks</span>
+      </div>
+    </div>
     <div class="form-grid">
       <div class="form-field"><label>Practiced?</label><select id="sdP"><option value="No" ${s.practiced==="No"?"selected":""}>No</option><option value="Yes" ${s.practiced==="Yes"?"selected":""}>Yes</option></select></div>
       <div class="form-field"><label>Mocked Aloud?</label><select id="sdM"><option value="No" ${s.mocked==="No"?"selected":""}>No</option><option value="Yes" ${s.mocked==="Yes"?"selected":""}>Yes</option></select></div>
@@ -1320,6 +1550,7 @@ function saveSD(id) {
     s.mocked = document.getElementById("sdM").value;
     s.confidence = document.getElementById("sdC").value ? Number(document.getElementById("sdC").value) : null;
     s.notes = document.getElementById("sdN").value;
+    if (s.practiced === "Yes") burstConfetti();
     persist(); closeModal(); toast("✓ Saved!"); refreshAll();
   }
 }
@@ -1348,10 +1579,9 @@ function savePipe(id) {
   const co = document.getElementById("ppCo").value.trim();
   if (!co) { toast("Enter company name"); return; }
   const obj = {
-    company: co, tier: document.getElementById("ppTr").value,
-    role: document.getElementById("ppRl").value, contact: document.getElementById("ppCt").value,
-    date_sent: document.getElementById("ppDt").value, stage: document.getElementById("ppSt").value,
-    offer_lpa: document.getElementById("ppLpa").value ? Number(document.getElementById("ppLpa").value) : 0,
+    company: co, tier: document.getElementById("ppTr").value, role: document.getElementById("ppRl").value,
+    contact: document.getElementById("ppCt").value, date_sent: document.getElementById("ppDt").value,
+    stage: document.getElementById("ppSt").value, offer_lpa: document.getElementById("ppLpa").value ? Number(document.getElementById("ppLpa").value) : 0,
     next_action: document.getElementById("ppNx").value,
   };
   if (id) Object.assign(state.db.pipeline.find((x) => x.id === id), obj);
@@ -1359,13 +1589,11 @@ function savePipe(id) {
     const nid = state.db.pipeline.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     state.db.pipeline.unshift({ id: nid, ...obj });
   }
+  if (obj.stage === "Offer" || obj.stage === "Signed") burstConfetti();
   persist(); closeModal(); toast("💼 Pipeline saved!"); refreshAll();
 }
 
-function delPipe(id) {
-  state.db.pipeline = state.db.pipeline.filter((x) => x.id !== id);
-  persist(); toast("Removed."); refreshAll();
-}
+function delPipe(id) { state.db.pipeline = state.db.pipeline.filter((x) => x.id !== id); persist(); toast("Removed."); refreshAll(); }
 
 function saveSettings() {
   state.db.settings.start_date = document.getElementById("setStart").value;
@@ -1423,7 +1651,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault(); openCmdPalette(); return;
     }
-    if (e.key === "Escape") { closeCmdPalette(); closeDrawer(); closeModal(); return; }
+    if (e.key === "Escape") { closeZenOverlay(); closeCmdPalette(); closeDrawer(); closeModal(); return; }
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (["input", "textarea", "select"].includes(tag)) return;
     if (e.key.toLowerCase() === "d") { document.getElementById("btnTheme").click(); }
@@ -1441,7 +1669,8 @@ window.addEventListener("DOMContentLoaded", () => {
       t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
       t.done = 1;
     }
-    state.db.active_timer = null; persist(); toast("🎉 Completed & logged!"); refreshAll();
+    setAudioMode("off"); state.db.active_timer = null; closeZenOverlay();
+    burstConfetti(); persist(); toast("🎉 Completed! +25 XP"); refreshAll();
   });
   document.getElementById("btnTimerPause").addEventListener("click", () => {
     const at = state.db.active_timer; if (!at) return;
@@ -1452,7 +1681,7 @@ window.addEventListener("DOMContentLoaded", () => {
       t.actual_hrs = Math.round(((t.actual_hrs || 0) + el) * 100) / 100;
       t.end_time = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
     }
-    state.db.active_timer = null; persist(); toast("⏸ Session hours saved!"); refreshAll();
+    setAudioMode("off"); state.db.active_timer = null; closeZenOverlay(); persist(); toast("⏸ Session hours saved!"); refreshAll();
   });
   document.getElementById("btnTimerCancel").addEventListener("click", () => {
     const at = state.db.active_timer;
@@ -1461,7 +1690,7 @@ window.addEventListener("DOMContentLoaded", () => {
       if (t && !t.end_time && t.actual_hrs == null) t.start_time = "";
       state.db.active_timer = null; persist();
     }
-    toast("Timer cancelled."); refreshAll();
+    setAudioMode("off"); closeZenOverlay(); toast("Timer cancelled."); refreshAll();
   });
 
   boot().catch((e) => {
