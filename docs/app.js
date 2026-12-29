@@ -1,4 +1,4 @@
-/* CareerOS NEXUS — Neural Constellation Glass OS, AI Copilot, Skill Graph & 3D Flashcards */
+/* CareerOS APEX — Prismatic Spatial OS, Trajectory Spline, Live RAG Simulator & Timed Mock Arena */
 
 const STORAGE_KEY = "salesforce_hybrid_aiml_v1";
 
@@ -11,6 +11,7 @@ const state = {
   showCompletedToday: false,
   copilotMode: "plan",
   copilotTimer: null,
+  activeTrajIdx: null,
   rmPhase: 1,
   rmWeek: 1,
   rmDay: "ALL",
@@ -20,10 +21,21 @@ const state = {
   rmQ: "",
   dragTaskId: null,
   proveTab: "projects",
+  ragMode: "apex",
+  ragQueryIdx: 0,
+  ragStep: 4,
+  ragRunning: false,
+  ragTimer: null,
   practiceTab: "dsa",
   cardCat: "ALL",
   cardIdx: 0,
   cardFlipped: false,
+  mockCat: "ALL",
+  mockIdx: 0,
+  mockShowRubric: false,
+  mockSecLeft: 900,
+  mockRunning: false,
+  mockInterval: null,
   careerTab: "brand",
   headlineIdx: 0,
   dsaFilter: { pattern: "ALL", diff: "ALL", status: "ALL", q: "" },
@@ -36,7 +48,15 @@ const state = {
   audioNodes: [],
 };
 
-const DAY_NAMES = ["Day 1 (Mon)", "Day 2 (Tue)", "Day 3 (Wed)", "Day 4 (Thu)", "Day 5 (Fri)", "Day 6 (Sat)", "Day 7 (Sun)"];
+const DAY_NAMES = [
+  "Day 1 (Mon)",
+  "Day 2 (Tue)",
+  "Day 3 (Wed)",
+  "Day 4 (Thu)",
+  "Day 5 (Fri)",
+  "Day 6 (Sat)",
+  "Day 7 (Sun)",
+];
 
 const PROJECT_FLOWS = {
   "HP-1": ["CRM Lead CSV", "XGBoost + SHAP", "FastAPI + Docker"],
@@ -44,6 +64,156 @@ const PROJECT_FLOWS = {
   "HP-3": ["SF Cases + KB", "RBAC Rerank RAG", "Precision / Halluc. Evals"],
   "HP-4": ["Churn Predict", "Multi-Agent Loop", "Next.js Stream + CI"],
 };
+
+const TRAJECTORY_POINTS = [
+  { p: 1, week: 6, label: "P1 Python API", lpa: 15, band: "₹14–18 LPA", skill: "FastAPI + Async SF REST + Docker + CI" },
+  { p: 2, week: 20, label: "P2 Hybrid ML", lpa: 22, band: "₹20–26 LPA", skill: "XGBoost + SHAP + MLflow + Agentforce" },
+  { p: 3, week: 34, label: "P3 Transformers", lpa: 30, band: "₹26–34 LPA", skill: "PyTorch mini-GPT + LoRA vs RAG Eval" },
+  { p: 4, week: 50, label: "P4 RAG & Evals", lpa: 42, band: "₹36–48 LPA", skill: "Permission-Aware CRM RAG + MCP + Evals" },
+  { p: 5, week: 62, label: "P5 MLOps Cap.", lpa: 56, band: "₹46–60 LPA", skill: "Next.js Stream + Drift + Multi-Agent" },
+  { p: 6, week: 72, label: "P6 ₹42–70L Offer", lpa: 68, band: "₹52–70+ LPA", skill: "180+ DSA + 18 SysDesign + Competing Loops" },
+];
+
+const RAG_QUERIES = [
+  {
+    q: "Why did Enterprise Case #402 escalate despite Tier-1 SLA?",
+    user: "Role: APAC_Support_Lead (Sharing: AccountShare + CaseTeam)",
+    chunkHit: "KB-1094 · Apex Billing Queue Timeout Patch + Case #402 Escalation Log",
+    naiveFail: "Pulled unrelated NorthAmerica Opportunity note (leaked restricted record #889) & missed exact Apex timeout error code.",
+    apexTrace: "Pre-filtered 14,200 vectors to 612 CaseShare-authorized chunks -> RRF merged lexical code 'UNABLE_TO_LOCK_ROW' -> BGE Reranker promoted KB-1094 to #1 (0.94 conf).",
+    aclFilter: '{ "and": [ { "OrgId": "00D5g00000APEX" }, { "OwnerOrShared": ["005_APAC_LEAD", "Grp_Tier2"] }, { "Object": "Case|Knowledge" } ] }',
+  },
+  {
+    q: "Apex sharing rules on Account team vs public Knowledge articles",
+    user: "Role: Partner_AE_EMEA (Sharing: Public KB + Owned Accounts only)",
+    chunkHit: "SF-Security-04 · OWD Private Sharing Model & Apex Managed Sharing",
+    naiveFail: "Hallucinated deprecated `without sharing` workaround because naive embedding matched generic Apex trigger blog posts.",
+    apexTrace: "RBAC ACL stripped private competitor deals -> Hybrid BM25 matched exact `AccountShare.RowCause` token -> Citation verifier anchored all 3 claims to SF-Security-04.",
+    aclFilter: '{ "and": [ { "OrgId": "00D5g00000APEX" }, { "Visibility": ["Public_KB", "Owner:005_EMEA"] }, { "IsArchived": false } ] }',
+  },
+  {
+    q: "Compare Q3 SaaS churn risk drivers vs support SLA breaches",
+    user: "Role: VP_Customer_Success (Sharing: Full Analytics + Churn Model)",
+    chunkHit: "ML-SHAP-Q3 · Renewal Churn Drivers + SLA Breach Cohort SQL",
+    naiveFail: "Synthesized average latency from Q1 PDF without flagging executive-sponsor churn SHAP interaction (+0.38 log-odds).",
+    apexTrace: "Semantic cache warm hit skipped redundant triage -> Model Router dispatched dense analytics to Sonnet-class synthesizer with strict schema citation check.",
+    aclFilter: '{ "and": [ { "RoleHierarchy": "VP_CS_ALL" }, { "FiscalQuarter": "FY26-Q3" }, { "PII_Mask": true } ] }',
+  },
+];
+
+const RAG_MODES = {
+  naive: {
+    name: "Naive Top-K Vector",
+    badge: "Baseline Tutorial",
+    recall: "0.61",
+    halluc: "18.0%",
+    latency: "310 ms",
+    cost: "$2.40",
+    stages: [
+      { title: "1. Query Ingest", sub: "Raw prompt -> single Dense Embedding (No ACL check)" },
+      { title: "2. Vector Scan", sub: "Naive Cosine Top-K (misses exact IDs & Apex symbols)" },
+      { title: "3. Prompt Stuffing", sub: "No reranking; noisy chunks compete in middle context" },
+      { title: "4. Unverified Gen", sub: "No citation gate or abstention; 18% hallucination rate" },
+    ],
+  },
+  hybrid: {
+    name: "Hybrid BM25 + Dense + RRF",
+    badge: "Mid-Tier Search",
+    recall: "0.74",
+    halluc: "11.2%",
+    latency: "420 ms",
+    cost: "$2.65",
+    stages: [
+      { title: "1. Query Rewrite", sub: "Multi-query expansion + lexical keyword extraction" },
+      { title: "2. Hybrid RRF", sub: "BM25 + Dense Vector fused via Reciprocal Rank Fusion" },
+      { title: "3. Top-15 Context", sub: "Ranked lexical + semantic hits; coarse truncation" },
+      { title: "4. Soft Guardrail", sub: "Basic source links, no sharing-model enforcement" },
+    ],
+  },
+  apex: {
+    name: "Hybrid + RBAC Sharing + Cross-Encoder",
+    badge: "₹42–70L Production",
+    recall: "0.86",
+    halluc: "5.1%",
+    latency: "490 ms",
+    cost: "$1.85",
+    stages: [
+      { title: "1. Cache + RBAC Scope", sub: "Redis semantic cache + mandatory SF ACL pre-filter" },
+      { title: "2. Hybrid Candidate", sub: "Prefiltered BM25 + Dense RRF (Top-50 high recall)" },
+      { title: "3. BGE Cross-Encoder", sub: "Reranks 50 -> Top-5; cascaded small->frontier route" },
+      { title: "4. Grounded Eval", sub: "Strict citation verifier + abstention -> 5.1% halluc." },
+    ],
+  },
+};
+
+const MOCK_QUESTIONS = [
+  {
+    id: "mq1",
+    cat: "RAG & LLMs",
+    level: "L5 GenAI · ₹42–60L",
+    q: "Your Salesforce RAG assistant leaks confidential Opportunity discount notes to support reps who shouldn't see them. How do you redesign retrieval and evaluate zero leakage?",
+    rubric: [
+      "Enforce sharing metadata (`OwnerId`, `RoleHierarchy`, `AccountShare`/`ManualShare`) as a MANDATORY pre-filter inside pgvector/Qdrant BEFORE vector similarity — never post-filter top-K.",
+      "Build a permission-sync CDC webhook/Batch Apex delta job so revoked Case/Account shares invalidate vector ACLs within seconds.",
+      "Write an automated red-team adversarial eval set testing cross-role queries with expected metric: `0% Unauthorized Chunk Leakage`.",
+    ],
+  },
+  {
+    id: "mq2",
+    cat: "RAG & LLMs",
+    level: "L5 LLM Infra · ₹45–70L",
+    q: "How did you bring RAG hallucination down from ~18% to ~5% while cutting inference cost per 1,000 queries by 30%+?",
+    rubric: [
+      "Retrieval: switch from dense-only to Hybrid BM25 + Dense RRF (catches exact Apex/error tokens) + Cross-Encoder reranker (Top-50 -> Top-5), lifting Recall@5.",
+      "Grounding: enforce structured citation spans + explicit 'Insufficient Evidence' abstention when reranker score < threshold.",
+      "Cost & Latency: Redis semantic cache for FAQ hits + cascaded model router (small classifier/fast model for triage -> frontier model only for multi-doc synthesis).",
+    ],
+  },
+  {
+    id: "mq3",
+    cat: "ML Theory",
+    level: "Hybrid ML · ₹42–65L",
+    q: "You trained an XGBoost lead-scoring classifier on CRM data and got 0.96 ROC-AUC in dev, but 0.63 in production. What happened and how do you debug it?",
+    rubric: [
+      "Target / Temporal Data Leakage: post-conversion CRM fields (`CloseDate`, `ContractSignedAt`, `OnboardingOwner`) or global scaler/imputer fit BEFORE `train_test_split`.",
+      "Class imbalance illusion: if lead conversion is 4%, ROC-AUC masks false positives; evaluate PR-AUC, Brier Score (probability calibration), and Lift@Top-Decile.",
+      "Fix with strict time-based train/val/test split, Sklearn Pipeline inside CV folds, and PSI feature drift monitoring in production.",
+    ],
+  },
+  {
+    id: "mq4",
+    cat: "CRM Domain",
+    level: "Unfair Edge · ₹35–55L",
+    q: "When should an engineering team pick LoRA fine-tuning vs Hybrid RAG vs simple prompt engineering for a Salesforce workflow?",
+    rubric: [
+      "Prompt + Structured Outputs first: rapid baseline for general reasoning & formatting via Pydantic/JSON schema.",
+      "RAG whenever knowledge changes hourly/daily (CRM Cases, Knowledge updates, auditability, row-level sharing permissions).",
+      "LoRA / QLoRA when shifting strict domain style, proprietary JSON dialects, or distilling a frontier prompt into a cheap 8B classifier at high QPS.",
+    ],
+  },
+  {
+    id: "mq5",
+    cat: "SysDesign & Negotiation",
+    level: "Offer Closing · +30% TC",
+    q: "Hiring Manager asks at the end of a Final Loop: 'What is your current Salesforce CTC and what are your expectations?' How do you respond cleanly?",
+    rubric: [
+      "Never anchor first on historical IT/Salesforce pay: say you're evaluating Hybrid ML/GenAI roles based on production scope and researched market bands.",
+      "Quote a researched Total Compensation range (`Base + Annual/Joining Bonus + 4-Yr RSU/ESOP`), referencing Levels.fyi / peer GCC benchmarks.",
+      "Align 2–4 final interview loops into the same 10-day window so competing written offers do the heavy negotiation lifting.",
+    ],
+  },
+  {
+    id: "mq6",
+    cat: "ML Theory",
+    level: "Deep Learning · ₹45–70L",
+    q: "Explain how LoRA updates weights during fine-tuning, why KV-cache matters at serving time, and how both affect GPU VRAM.",
+    rubric: [
+      "LoRA freezes pretrained `W_0 (d × k)` and trains low-rank adapters `ΔW = B·A` where `r << min(d,k)`, cutting optimizer states & trainable params by >98%.",
+      "KV-Cache stores prior Key/Value projection tensors during autoregressive decoding so generation drops from O(n^2) recomputation to O(n) per token step.",
+      "VRAM trade-off: KV-cache scales linearly with `batch_size × seq_len × n_layers`; solve with GQA (Grouped-Query Attention) + PagedAttention (vLLM).",
+    ],
+  },
+];
 
 const FLASHCARDS = [
   { id: "fc1", cat: "Python/SQL", q: "Apex vs Python: Why does adding to a mutable list inside a default argument break in Python?", a: "Default args evaluate ONCE at function definition (`def f(x=[]):`), unlike Java/Apex initializers. Always use `x: list | None = None` then `if x is None: x = []`." },
@@ -80,6 +250,7 @@ function addDays(iso, offset) {
 
 function toast(msg) {
   const box = document.getElementById("toastContainer");
+  if (!box) return;
   const el = document.createElement("div");
   el.className = "toast"; el.textContent = msg; box.appendChild(el);
   setTimeout(() => el.remove(), 2600);
@@ -88,14 +259,14 @@ function toast(msg) {
 function burstConfetti(cx = window.innerWidth / 2, cy = 120) {
   const layer = document.getElementById("confettiLayer");
   if (!layer) return;
-  const colors = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899"];
-  for (let i = 0; i < 16; i++) {
+  const colors = ["#6366f1", "#06b6d4", "#10b981", "#f59e0b", "#ec4899"];
+  for (let i = 0; i < 18; i++) {
     const p = document.createElement("div");
     p.className = "confetti-piece";
-    p.style.left = `${cx + (Math.random() - 0.5) * 80}px`;
-    p.style.top = `${cy + (Math.random() - 0.5) * 24}px`;
+    p.style.left = `${cx + (Math.random() - 0.5) * 90}px`;
+    p.style.top = `${cy + (Math.random() - 0.5) * 28}px`;
     p.style.background = colors[i % colors.length];
-    p.style.setProperty("--dx", `${Math.round((Math.random() - 0.5) * 160)}px`);
+    p.style.setProperty("--dx", `${Math.round((Math.random() - 0.5) * 180)}px`);
     layer.appendChild(p);
     setTimeout(() => p.remove(), 950);
   }
@@ -114,6 +285,7 @@ async function boot() {
     persist();
   }
   if (!state.db.flashcards_mastered) state.db.flashcards_mastered = {};
+  if (!Array.isArray(state.db.mock_history)) state.db.mock_history = [];
   const firstOpen = state.db.tasks.find((t) => !t.done) || state.db.tasks[0];
   state.snapWeek = firstOpen ? firstOpen.week : 1;
   state.rmWeek = state.snapWeek;
@@ -140,10 +312,10 @@ function initNeuralCanvas() {
   resize(); window.addEventListener("resize", resize);
   window.addEventListener("pointermove", (e) => {
     mouse.x = e.clientX; mouse.y = e.clientY;
-    const card = e.target.closest(".surface-card");
+    const card = e.target.closest(".surface-card, .metric-pill");
     if (card) { const r = card.getBoundingClientRect(); card.style.setProperty("--mx", `${e.clientX - r.left}px`); card.style.setProperty("--my", `${e.clientY - r.top}px`); }
   });
-  const nodes = Array.from({ length: 28 }, () => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.44, vy: (Math.random() - 0.5) * 0.44, r: 1.5 + Math.random() * 1.6 }));
+  const nodes = Array.from({ length: 30 }, () => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.44, vy: (Math.random() - 0.5) * 0.44, r: 1.5 + Math.random() * 1.7 }));
   function frame() {
     if (!document.hidden) {
       ctx.clearRect(0, 0, w, h);
@@ -152,11 +324,11 @@ function initNeuralCanvas() {
         const a = nodes[i]; a.x += a.vx; a.y += a.vy;
         if (a.x < 0 || a.x > w) a.vx *= -1; if (a.y < 0 || a.y > h) a.vy *= -1;
         const dm = Math.hypot(a.x - mouse.x, a.y - mouse.y);
-        if (dm < 145) { a.x += (mouse.x - a.x) * 0.008; a.y += (mouse.y - a.y) * 0.008; }
-        ctx.fillStyle = `rgba(${rgb}, 0.44)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+        if (dm < 155) { a.x += (mouse.x - a.x) * 0.009; a.y += (mouse.y - a.y) * 0.009; }
+        ctx.fillStyle = `rgba(${rgb}, 0.45)`; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
         for (let j = i + 1; j < nodes.length; j++) {
           const b = nodes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
-          if (d < 145) { ctx.strokeStyle = `rgba(${rgb}, ${((1 - d / 145) * 0.24).toFixed(3)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+          if (d < 145) { ctx.strokeStyle = `rgba(${rgb}, ${((1 - d / 145) * 0.25).toFixed(3)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
         }
       }
     }
@@ -193,7 +365,7 @@ function setAudioMode(mode) {
 }
 
 function computeStats() {
-  const { tasks, settings, leetcode, projects, certifications, sysdesign, brand_kit, marketing_weekly } = state.db;
+  const { tasks, settings, leetcode, projects, certifications, sysdesign, brand_kit, marketing_weekly, mock_history } = state.db;
   const startStr = settings.start_date || "2026-12-28", todayStr = isoToday();
   let done = 0, pHrs = 0, aHrs = 0;
   const byDay = new Map(), phaseStats = { 1: { t: 0, d: 0 }, 2: { t: 0, d: 0 }, 3: { t: 0, d: 0 }, 4: { t: 0, d: 0 }, 5: { t: 0, d: 0 }, 6: { t: 0, d: 0 } };
@@ -217,12 +389,18 @@ function computeStats() {
   const sdDone = sysdesign.filter((s) => s.practiced === "Yes").length;
   const chkDone = brand_kit.profile_checklist.filter((x) => x.done).length;
   const fcDone = Object.values(state.db.flashcards_mastered || {}).filter(Boolean).length;
-  const xp = done * 25 + lcSolved * 40 + sdDone * 60 + prjDone * 250 + certsDone * 200 + fcDone * 10;
+  const mockXP = Array.isArray(mock_history) ? mock_history.reduce((s, r) => s + Number(r.xp || 0), 0) : 0;
+  const xp = done * 25 + lcSolved * 40 + sdDone * 60 + prjDone * 250 + certsDone * 200 + fcDone * 10 + mockXP;
   const rank = xp >= 15000 ? "L6 Principal" : xp >= 8000 ? "L5 GenAI" : xp >= 4000 ? "L4 DeepLearn" : xp >= 1500 ? "L3 ML Eng" : xp >= 500 ? "L2 PyBuilder" : "L1 SF Dev";
+  const curWk = firstOpen ? firstOpen.week : 1;
+  const wkTasks = tasks.filter((t) => t.week === curWk);
+  const wkDone = wkTasks.filter((t) => t.done).length;
+  const wkPct = wkTasks.length ? Math.round((wkDone / wkTasks.length) * 100) : 0;
 
   return {
-    total: tasks.length, done, byDay, phaseStats, xp, rank, fcDone,
+    total: tasks.length, done, byDay, phaseStats, xp, rank, fcDone, mockCount: Array.isArray(mock_history) ? mock_history.length : 0,
     pct: tasks.length ? Math.round((done / tasks.length) * 1000) / 10 : 0,
+    wkPct, wkDone, wkTotal: wkTasks.length,
     pHrs: Math.round(pHrs * 100) / 100, aHrs: Math.round(aHrs * 100) / 100,
     streak: activeCarry, bestStreak, activeDays, pace, lcSolved, overdue, prjDone, certsDone, sdDone, chkDone,
     radarAxes: [
@@ -232,31 +410,32 @@ function computeStats() {
       { label: "DSA & Sys", short: "DSA", pct: Math.min(100, Math.round(((lcSolved / 150) * 50) + ((sdDone / 18) * 50))) },
       { label: "Brand", short: "Brand", pct: Math.min(100, Math.round((chkDone / brand_kit.profile_checklist.length) * 60 + Math.min(40, (marketing_weekly.posts || 0) * 2))) },
     ],
-    currentWeek: firstOpen ? firstOpen.week : 1, currentPhase: firstOpen ? firstOpen.phase : 1, nextTask: firstOpen || tasks[0], startStr, todayStr,
+    currentWeek: curWk, currentPhase: firstOpen ? firstOpen.phase : 1, nextTask: firstOpen || tasks[0], startStr, todayStr,
   };
 }
 
 function refreshAll() {
   const st = computeStats();
-  document.getElementById("sidePct").textContent = `${st.pct}%`;
-  document.getElementById("sideBar").style.width = `${Math.min(100, st.pct)}%`;
-  document.getElementById("sideTasks").textContent = `${st.done} / ${st.total}`;
-  document.getElementById("pillXP").textContent = `${st.rank} · ${st.xp} XP`;
-  document.getElementById("pillStreak").textContent = `🔥 ${st.streak}d`;
-  document.getElementById("pillPace").textContent = `${st.pace} hrs/wk`;
-  document.getElementById("pillWeek").textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
-  document.getElementById("navWeekChip").textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
+  const sPct = document.getElementById("sidePct"); if (sPct) sPct.textContent = `${st.pct}%`;
+  const sBar = document.getElementById("sideBar"); if (sBar) sBar.style.width = `${Math.min(100, st.pct)}%`;
+  const sTasks = document.getElementById("sideTasks"); if (sTasks) sTasks.textContent = `${st.done} / ${st.total}`;
+  const pXP = document.getElementById("pillXP"); if (pXP) pXP.textContent = `${st.rank} · ${st.xp} XP`;
+  const pStr = document.getElementById("pillStreak"); if (pStr) pStr.textContent = `🔥 ${st.streak}d`;
+  const pPace = document.getElementById("pillPace"); if (pPace) pPace.textContent = `${st.pace} hrs/wk`;
+  const pWk = document.getElementById("pillWeek"); if (pWk) pWk.textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
+  const nWk = document.getElementById("navWeekChip"); if (nWk) nWk.textContent = `W${String(st.currentWeek).padStart(2, "0")}`;
   const ov = document.getElementById("badgeOverdue");
-  if (st.overdue > 0) { ov.textContent = st.overdue; ov.classList.remove("hidden"); } else ov.classList.add("hidden");
+  if (ov) { if (st.overdue > 0) { ov.textContent = st.overdue; ov.classList.remove("hidden"); } else ov.classList.add("hidden"); }
   renderTimerBanner();
   renderActiveView();
 }
 
 function renderTimerBanner() {
   const banner = document.getElementById("timerBanner");
+  if (!banner) return;
   if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
   const at = state.db.active_timer;
-  if (!at) { banner.classList.add("hidden"); document.title = "CareerOS NEXUS — AI Engineering Spatial Workspace"; if (state.zenOpen) closeZenOverlay(); return; }
+  if (!at) { banner.classList.add("hidden"); document.title = "CareerOS APEX — AI Engineering Spatial OS"; if (state.zenOpen) closeZenOverlay(); return; }
   const task = state.db.tasks.find((t) => t.id === at.task_id);
   if (!task) { banner.classList.add("hidden"); return; }
   banner.classList.remove("hidden");
@@ -268,7 +447,7 @@ function renderTimerBanner() {
     const display = targetSec > 0 ? Math.max(0, targetSec - elapsed) : elapsed;
     const h = String(Math.floor(display / 3600)).padStart(2, "0"), m = String(Math.floor((display % 3600) / 60)).padStart(2, "0"), s = String(display % 60).padStart(2, "0");
     const str = `${h}:${m}:${s}`;
-    document.getElementById("timerClock").textContent = str; document.title = `[⏱ ${m}:${s}] CareerOS`;
+    document.getElementById("timerClock").textContent = str; document.title = `[⏱ ${m}:${s}] CareerOS APEX`;
     const zc = document.getElementById("zenClock"); if (zc) zc.textContent = str;
     const zarc = document.getElementById("zenRingArc");
     if (zarc) { const circ = 2 * Math.PI * 56, frac = targetSec > 0 ? Math.min(1, elapsed / targetSec) : ((elapsed % 3600) / 3600); zarc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2))); }
@@ -315,6 +494,8 @@ function closeZenOverlay() { state.zenOpen = false; document.getElementById("zen
 
 function switchView(v) {
   if (state.copilotTimer) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
+  if (state.ragTimer) { clearInterval(state.ragTimer); state.ragTimer = null; state.ragRunning = false; }
+  if (v !== "practice" && state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false; }
   state.activeView = v;
   document.querySelectorAll(".nav-pill").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${v}`));
@@ -331,34 +512,136 @@ function renderActiveView() {
   else if (v === "career") renderCareer();
 }
 
-// Co-Pilot Live Streaming Mentor Terminal
+// Co-Pilot Live Streaming Mentor Terminal + Copyable Python Snippet
+function getCopilotRawText(mode) {
+  const st = computeStats(), t = st.nextTask;
+  const map = {
+    plan: `> Analyzing Week ${String(st.currentWeek).padStart(2,"0")} telemetry... [${st.done}/${st.total} done · Pace ${st.pace}h/wk]\n• Priority Block: ${t ? t.topic : "Phase Exit Test"} (${Number(t?.planned_hrs || 1).toFixed(2)}h)\n• Proof Gate Rule: Do not skim—verify "${t ? t.done_when : "Exit criteria"}" in code.\n• Market Edge: Push weekly learnings to GitHub + 1 short LinkedIn insight.`,
+    apex: `from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass LeadDto:\n    id: str\n    amount: float\n\ndef high_value_leads(rows: list[LeadDto], min_amt: float = 50000.0):\n    # Python generator/comprehension replaces SOQL + Apex loops cleanly\n    return {r.id: r for r in rows if r.amount >= min_amt}`,
+    mock: `> Hiring Bar Check (Phase ${st.currentPhase} / Target ₹42–70 LPA):\nQ: "Why would a company hire a 3-YOE Salesforce Dev as an AI Engineer?"\n→ Answer: Most AI candidates fail on CRM permissions, sharing rules & dirty enterprise schemas. Pair that domain instinct with eval-backed Hybrid RAG + latency numbers.`,
+    audit: `> ₹42–70L Readiness Diagnostic:\n• Projects Shipped: ${st.prjDone}/4 (Need measured numbers: Recall@5 / Hallucination %)\n• DSA Target: ${st.lcSolved}/150–200 (${st.overdue > 0 ? st.overdue + " overdue!" : "0 overdue ✓"})\n• SysDesign Mocked: ${st.sdDone}/18 | Mocks Logged: ${st.mockCount} | Brand Posts: ${state.db.marketing_weekly.posts || 0}`,
+  };
+  return map[mode] || map.plan;
+}
+
+function highlightPythonHTML(code) {
+  return esc(code)
+    .replace(/\b(from|import|class|def|return|for|in|if)\b/g, `<span style="color:#c084fc;font-weight:700;">$1</span>`)
+    .replace(/(#[^\n]*)/g, `<span style="color:#64748b;font-style:italic;">$1</span>`)
+    .replace(/(@\w+)/g, `<span style="color:#38bdf8;font-weight:700;">$1</span>`)
+    .replace(/\b(str|float|list|bool|None)\b/g, `<span style="color:#34d399;">$1</span>`);
+}
+
+function copyCopilotSnippet() {
+  const txt = getCopilotRawText(state.copilotMode);
+  navigator.clipboard.writeText(txt).then(() => toast("📋 Copied Co-Pilot output!"));
+}
+
 function streamCopilot(mode, instant = false) {
   state.copilotMode = mode;
   if (state.copilotTimer) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
-  const st = computeStats(), t = st.nextTask;
-  const textMap = {
-    plan: `> Analyzing Week ${String(st.currentWeek).padStart(2,"0")} telemetry... [${st.done}/${st.total} done · Pace ${st.pace}h/wk]\n• Priority Block: ${t ? t.topic : "Phase Exit Test"} (${Number(t?.planned_hrs || 1).toFixed(2)}h)\n• Proof Gate Rule: Do not skim—verify "${t ? t.done_when : "Exit criteria"}" in code.\n• Market Edge: Push weekly learnings to GitHub + 1 short LinkedIn insight.`,
-    apex: `> Apex vs Python Quick Diff (Phase ${st.currentPhase} Context):\n• Apex: List<Lead> rows = [SELECT Id, Status FROM Lead];\n• Python: leads = [r for r in csv.DictReader(f) if r["status"]]\n• Key Mindset: No semicolons, use dict/set O(1) lookups, catch specific ValueError/KeyError instead of bare except.`,
-    mock: `> Hiring Bar Check (Phase ${st.currentPhase} / Target ₹42–70 LPA):\nQ: "Why would a company hire a 3-YOE Salesforce Dev as an AI Engineer?"\n→ Answer: Most AI candidates fail on CRM permissions, sharing rules & dirty enterprise schemas. Pair that domain instinct with eval-backed Hybrid RAG + latency numbers.`,
-    audit: `> ₹42–70L Readiness Diagnostic:\n• Projects Shipped: ${st.prjDone}/4 (Need measured numbers: Hallucination % / Recall@5)\n• DSA Target: ${st.lcSolved}/150–200 (${st.overdue > 0 ? st.overdue + " overdue!" : "0 overdue ✓"})\n• SysDesign Mocked: ${st.sdDone}/18 | Brand Posts: ${state.db.marketing_weekly.posts || 0}`,
-  };
-  const msg = textMap[mode] || textMap.plan;
+  const msg = getCopilotRawText(mode);
   const el = document.getElementById("copilotOut");
   if (!el) return;
   document.querySelectorAll(".term-chip").forEach((b) => b.classList.toggle("active", b.dataset.cmode === mode));
-  if (instant) { el.innerHTML = `${esc(msg)}<span class="term-cursor"></span>`; return; }
+  const formatBody = (txt) => mode === "apex" ? highlightPythonHTML(txt) : esc(txt);
+  if (instant) { el.innerHTML = `${formatBody(msg)}<span class="term-cursor"></span>`; return; }
   let idx = 0;
   el.innerHTML = `<span class="term-cursor"></span>`;
   state.copilotTimer = setInterval(() => {
     const cur = document.getElementById("copilotOut");
     if (!cur) { clearInterval(state.copilotTimer); state.copilotTimer = null; return; }
-    idx = Math.min(msg.length, idx + 6);
-    cur.innerHTML = `${esc(msg.slice(0, idx))}<span class="term-cursor"></span>`;
+    idx = Math.min(msg.length, idx + 8);
+    cur.innerHTML = `${formatBody(msg.slice(0, idx))}<span class="term-cursor"></span>`;
     if (idx >= msg.length) { clearInterval(state.copilotTimer); state.copilotTimer = null; }
-  }, 16);
+  }, 15);
 }
 
-// Micro-SVGs
+// Micro-SVGs & Dual-Ring Orbital HUD Gauge
+function renderDualRingHUD(outerPct, innerPct, weekNum, xpRank) {
+  const rOut = 54, cOut = 2 * Math.PI * rOut, oOff = cOut * (1 - Math.max(0, Math.min(100, outerPct)) / 100);
+  const rIn = 39, cIn = 2 * Math.PI * rIn, iOff = cIn * (1 - Math.max(0, Math.min(100, innerPct)) / 100);
+  return `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;background:rgba(15,23,42,0.28);border:1px solid rgba(255,255,255,0.22);border-radius:18px;padding:12px 14px;backdrop-filter:blur(10px);">
+      <svg width="136" height="136" viewBox="0 0 136 136" style="display:block;">
+        <defs>
+          <linearGradient id="hudGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#34d399"/></linearGradient>
+        </defs>
+        <circle cx="68" cy="68" r="${rOut}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="8" />
+        <circle cx="68" cy="68" r="${rOut}" fill="none" stroke="url(#hudGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${cOut.toFixed(1)}" stroke-dashoffset="${oOff.toFixed(1)}" transform="rotate(-90 68 68)" />
+        <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="6.5" />
+        <circle cx="68" cy="68" r="${rIn}" fill="none" stroke="#f59e0b" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${cIn.toFixed(1)}" stroke-dashoffset="${iOff.toFixed(1)}" transform="rotate(-90 68 68)" />
+        <text x="68" y="65" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" font-weight="800" fill="#ffffff">${innerPct}%</text>
+        <text x="68" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="#bae6fd">W${String(weekNum).padStart(2,"0")} · ${outerPct}%</text>
+      </svg>
+      <div class="mono" style="font-size:10.5px;font-weight:700;color:#e0f2fe;letter-spacing:0.04em;">${esc(xpRank)}</div>
+    </div>
+  `;
+}
+
+// Interactive Salary & Skill Trajectory Bezier Area Curve
+function selectTrajectoryPoint(idx) {
+  state.activeTrajIdx = idx;
+  const pt = TRAJECTORY_POINTS[idx];
+  const tip = document.getElementById("trajTooltip");
+  if (tip && pt) {
+    tip.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-size:12.5px;">W${pt.week} · ${esc(pt.label)}</strong><span class="badge badge-green mono">${esc(pt.band)}</span></div><div class="small muted" style="margin-top:3px;">${esc(pt.skill)}</div>`;
+  }
+  document.querySelectorAll(".traj-dot").forEach((el, i) => el.setAttribute("r", i === idx ? "6.5" : "4.5"));
+}
+
+function renderTrajectorySVG(st, settings) {
+  const pts = TRAJECTORY_POINTS;
+  const w = 420, h = 148, pL = 34, pR = 16, pT = 16, pB = 26;
+  const cW = w - pL - pR, cH = h - pT - pB;
+  const coords = pts.map((pt, i) => {
+    const x = pL + (i / (pts.length - 1)) * cW;
+    const y = pT + cH - ((pt.lpa - 10) / 62) * cH;
+    return { x, y, pt, i };
+  });
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const a = coords[i], b = coords[i + 1], mx = ((a.x + b.x) / 2).toFixed(1);
+    d += ` C ${mx} ${a.y.toFixed(1)}, ${mx} ${b.y.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+  }
+  const area = `${d} L ${coords[coords.length - 1].x.toFixed(1)} ${(pT + cH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(pT + cH).toFixed(1)} Z`;
+  const curIdx = state.activeTrajIdx != null ? state.activeTrajIdx : Math.max(0, Math.min(5, st.currentPhase - 1));
+  const cur = pts[curIdx];
+
+  return `
+    <div class="surface-card stagger" style="--i:2;">
+      <div class="section-bar" style="margin-bottom:8px;">
+        <div><h3 class="section-title">Compensation &amp; Mastery Trajectory</h3><div class="small muted">Hover or tap any milestone node · Target: ₹${settings.target_lpa}–${settings.stretch_lpa} LPA</div></div>
+        <span class="badge badge-blue mono">P${st.currentPhase} Active</span>
+      </div>
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;overflow:visible;">
+        <defs>
+          <linearGradient id="trajGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)" stop-opacity="0.34"/><stop offset="100%" stop-color="var(--accent-cyan)" stop-opacity="0.02"/></linearGradient>
+        </defs>
+        ${[20, 42, 65].map((lpa) => {
+          const y = pT + cH - ((lpa - 10) / 62) * cH;
+          return `<line x1="${pL}" y1="${y.toFixed(1)}" x2="${w - pR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3,3" /><text x="${pL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--muted)">₹${lpa}L</text>`;
+        }).join("")}
+        <path d="${area}" fill="url(#trajGrad)" />
+        <path d="${d}" fill="none" stroke="var(--primary)" stroke-width="2.6" stroke-linecap="round" />
+        ${coords.map(({ x, y, pt, i }) => {
+          const activePhase = i + 1 === st.currentPhase;
+          return `
+            <g style="cursor:pointer;" onmouseenter="selectTrajectoryPoint(${i})" onclick="selectTrajectoryPoint(${i})">
+              <circle class="traj-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === curIdx ? "6.5" : "4.5"}" fill="${activePhase ? "var(--emerald)" : "var(--surface-solid)"}" stroke="${activePhase ? "#fff" : "var(--primary)"}" stroke-width="2.4" />
+              <text x="${x.toFixed(1)}" y="${h - 7}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="${activePhase ? "800" : "600"}" fill="${activePhase ? "var(--primary)" : "var(--muted)"}">W${pt.week}</text>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+      <div class="copy-box" id="trajTooltip" style="margin:8px 0 0;padding:8px 11px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-size:12.5px;">W${cur.week} · ${esc(cur.label)}</strong><span class="badge badge-green mono">${esc(cur.band)}</span></div>
+        <div class="small muted" style="margin-top:3px;">${esc(cur.skill)}</div>
+      </div>
+    </div>
+  `;
+}
+
 function renderMiniRingSVG(pct, size = 38, strokeCol = "var(--primary)") {
   const c = size / 2, r = (size / 2) - 4, circ = 2 * Math.PI * r, offset = circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="flex-shrink:0;"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="3.5" /><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${strokeCol}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 ${c} ${c})" /><text x="${c}" y="${c + 3}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="${size>=44?10:8.5}" font-weight="700" fill="var(--text)">${pct}%</text></svg>`;
@@ -481,7 +764,7 @@ function renderHeatmapHTML(st) {
 }
 
 // =========================================================================
-// VIEW 1: TODAY (BORDER-BEAM SPOTLIGHT + AI COPILOT TERMINAL + RADAR)
+// VIEW 1: TODAY (DUAL-RING ORBITAL HUD + TRAJECTORY SPLINE + COPILOT + RADAR)
 // =========================================================================
 function renderHub() {
   const st = computeStats();
@@ -496,7 +779,10 @@ function renderHub() {
         <h1 class="page-h1">Week ${String(st.currentWeek).padStart(2,"0")}: ${esc(weeks.find(w=>w.week===st.currentWeek)?.theme || "")}</h1>
         <p class="page-lead">${esc(currPhaseInfo.name)} · Deliverable: ${esc(weeks.find(w=>w.week===st.currentWeek)?.deliverable || "")}</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" onclick="switchView('roadmap')">Skill Graph &amp; Roadmap →</button><button class="btn btn-outline btn-sm" onclick="state.practiceTab='cards';switchView('practice')">3D Recall Arena →</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="state.proveTab='rag';switchView('prove')">🔬 Live RAG Lab →</button>
+        <button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">🎙 15m Mock →</button>
+      </div>
     </div>
 
     <div class="split-today">
@@ -504,9 +790,14 @@ function renderHub() {
         ${spot ? `
           <div class="border-beam stagger" style="--i:1;">
             <div class="spotlight-card">
-              <div class="spot-top"><span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span><span class="badge" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.24);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span></div>
-              <h2 class="spot-title">${esc(spot.topic)}</h2>
-              <p class="spot-desc">${esc(spot.description)}</p>
+              <div class="spot-head-grid">
+                <div style="min-width:0;">
+                  <div class="spot-top"><span class="spot-eyebrow">▶ Up Next Right Now · ${esc(spot.day_name)}</span><span class="badge" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.26);color:#fff;">${esc(spot.category)} · ${Number(spot.planned_hrs).toFixed(2)}h</span></div>
+                  <h2 class="spot-title">${esc(spot.topic)}</h2>
+                  <p class="spot-desc">${esc(spot.description)}</p>
+                </div>
+                ${renderDualRingHUD(st.pct, st.wkPct, st.currentWeek, st.rank)}
+              </div>
               <div class="spot-verify"><strong>Done when:</strong> ${esc(spot.done_when)}</div>
               <div class="spot-actions">
                 <button class="btn btn-white" onclick="startTaskTimer(${spot.id})">▶ Start Timer</button>
@@ -522,7 +813,7 @@ function renderHub() {
         <div class="copilot-terminal stagger" style="--i:2;">
           <div class="term-head">
             <div class="term-dots"><span class="tdot" style="background:#ef4444;"></span><span class="tdot" style="background:#f59e0b;"></span><span class="tdot" style="background:#10b981;"></span><span>&gt;_ CareerCopilot AI Mentor</span></div>
-            <span class="small" style="color:#94a3b8;">Context: P${st.currentPhase} · W${String(st.currentWeek).padStart(2,"0")}</span>
+            <div style="display:flex;align-items:center;gap:8px;"><span class="small" style="color:#94a3b8;">P${st.currentPhase} · W${String(st.currentWeek).padStart(2,"0")}</span><button class="btn btn-glass btn-sm" onclick="copyCopilotSnippet()">📋 Copy</button></div>
           </div>
           <div class="term-output" id="copilotOut"></div>
           <div class="term-prompts">
@@ -557,9 +848,11 @@ function renderHub() {
           <div class="forecast-box">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;"><strong>Velocity Forecaster</strong><span class="badge badge-blue mono" id="simHrsVal">${state.simHrs} hrs/wk</span></div>
             <input type="range" min="10" max="40" step="2" value="${state.simHrs}" oninput="updatePaceForecast(this.value)" aria-label="Simulate weekly study hours" />
-            <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:6px;" class="muted"><span>Apply Window (W47): <strong class="mono" id="simApplyDate" style="color:var(--text);">...</strong></span><span>₹42–70L Ready: <strong class="mono" id="simEndDate" style="color:var(--primary);">...</strong></span></div>
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:6px;gap:6px;flex-wrap:wrap;" class="muted"><span>Apply (W47): <strong class="mono" id="simApplyDate" style="color:var(--text);">...</strong></span><span>₹42–70L Ready: <strong class="mono" id="simEndDate" style="color:var(--primary);">...</strong></span></div>
           </div>
         </div>
+
+        ${renderTrajectorySVG(st, settings)}
 
         <div class="surface-card stagger" style="--i:3;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><div class="small"><strong>Week ${String(sw).padStart(2,"0")}:</strong> ${esc(wm ? wm.theme : "")}</div><div style="display:flex;gap:4px;"><button class="icon-pill" style="width:28px;height:28px;" onclick="state.snapWeek=Math.max(1,state.snapWeek-1);renderHub()">‹</button><button class="icon-pill" style="width:28px;height:28px;" onclick="state.snapWeek=Math.min(72,state.snapWeek+1);renderHub()">›</button></div></div>
@@ -567,10 +860,10 @@ function renderHub() {
         </div>
 
         <div class="surface-card stagger" style="--i:4;">
-          <h3 class="section-title" style="margin-bottom:8px;">Quick Actions</h3>
+          <h3 class="section-title" style="margin-bottom:8px;">Quick Launchpad</h3>
+          <div class="pulse-item"><span>Live RAG &amp; Eval Lab</span><button class="btn btn-outline btn-sm" onclick="state.proveTab='rag';switchView('prove')">Simulate →</button></div>
+          <div class="pulse-item"><span>15-Min Timed Mock</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='mock';switchView('practice')">${st.mockCount} Logged →</button></div>
           <div class="pulse-item"><span>3D Recall Flashcards</span><button class="btn btn-outline btn-sm" onclick="state.practiceTab='cards';switchView('practice')">${st.fcDone}/${FLASHCARDS.length} →</button></div>
-          <div class="pulse-item"><span>LinkedIn Setup Checklist</span><button class="btn btn-outline btn-sm" onclick="state.careerTab='brand';switchView('career')">${st.chkDone}/8 →</button></div>
-          <div class="pulse-item"><span>4 Hybrid Projects</span><button class="btn btn-outline btn-sm" onclick="state.proveTab='projects';switchView('prove')">${st.prjDone}/4 →</button></div>
           <div class="pulse-item"><span>Compensation Ladder</span><span class="mono"><strong>₹${settings.floor_lpa}–30L</strong> → <strong>₹${settings.target_lpa}–${settings.stretch_lpa}L</strong></span></div>
         </div>
       </div>
@@ -713,15 +1006,97 @@ function renderRoadmap() {
 }
 
 // =========================================================================
-// VIEW 3: BUILD & PROVE
+// VIEW 3: BUILD & PROVE (+ INTERACTIVE LIVE RAG & EVAL PIPELINE SIMULATOR)
 // =========================================================================
+function runRagTrace() {
+  if (state.ragTimer) { clearInterval(state.ragTimer); state.ragTimer = null; }
+  state.ragStep = 0;
+  state.ragRunning = true;
+  renderProve();
+  state.ragTimer = setInterval(() => {
+    state.ragStep += 1;
+    if (state.ragStep >= 4) {
+      state.ragStep = 4;
+      state.ragRunning = false;
+      clearInterval(state.ragTimer);
+      state.ragTimer = null;
+      toast("✓ Pipeline trace & eval telemetry verified!");
+    }
+    if (state.activeView === "prove" && state.proveTab === "rag") renderProve();
+  }, 420);
+}
+
+function renderRagSimulatorHTML() {
+  const qObj = RAG_QUERIES[state.ragQueryIdx] || RAG_QUERIES[0];
+  const mObj = RAG_MODES[state.ragMode] || RAG_MODES.apex;
+  const stp = state.ragStep;
+  return `
+    <div class="surface-card stagger" style="--i:1;margin-bottom:16px;">
+      <div class="section-bar" style="margin-bottom:12px;">
+        <div>
+          <span class="badge badge-blue mono">INTERACTIVE CRM RAG &amp; EVAL LAB</span>
+          <h2 style="margin:6px 0 4px;font-size:18px;">Permission-Aware Retrieval &amp; Cost/Quality Simulator</h2>
+          <div class="small muted">Compare baseline vector RAG vs Hybrid + Salesforce ACL Sharing Filter + Cross-Encoder Reranking.</div>
+        </div>
+        <button class="btn btn-primary" onclick="runRagTrace()" ${state.ragRunning ? "disabled" : ""}>${state.ragRunning ? "⏳ Tracing Stages..." : "▶ Run Pipeline Trace"}</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        ${RAG_QUERIES.map((rq, idx) => `<button class="btn btn-sm ${state.ragQueryIdx===idx?"btn-primary":"btn-outline"}" onclick="state.ragQueryIdx=${idx};runRagTrace()">Q${idx+1}: ${esc(rq.q.slice(0,38))}…</button>`).join("")}
+      </div>
+
+      <div class="seg-bar" style="margin-bottom:14px;">
+        ${["naive", "hybrid", "apex"].map((k) => `<button class="seg-btn ${state.ragMode===k?"active":""}" onclick="state.ragMode='${k}';runRagTrace()">${k==="naive"?"1. Naive Vector (Baseline)":k==="hybrid"?"2. Hybrid BM25 + RRF":"3. Hybrid + RBAC + Rerank (APEX)"}</button>`).join("")}
+      </div>
+
+      <div class="copy-box" style="margin-bottom:14px;">
+        <div class="small"><strong>Incoming CRM Query:</strong> "${esc(qObj.q)}"</div>
+        <div class="small muted mono" style="margin-top:3px;"><strong>Caller Identity:</strong> ${esc(qObj.user)}</div>
+      </div>
+
+      <div class="rag-sim-grid">
+        ${mObj.stages.map((sg, i) => {
+          const active = state.ragRunning && stp === i + 1;
+          const verified = stp > i + 1 || (!state.ragRunning && stp >= i + 1);
+          return `
+            <div class="rag-stage ${active?"is-active":verified?"is-verified":""}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span class="mono" style="font-size:11px;font-weight:800;color:${verified?"var(--emerald)":"var(--primary)"};">${verified?"✓ VERIFIED":active?"⚡ ACTIVE":"PENDING"}</span>
+                <span class="mono small muted">0${i+1}</span>
+              </div>
+              <div style="font-size:13.5px;font-weight:700;margin-bottom:4px;">${esc(sg.title)}</div>
+              <div class="small muted" style="line-height:1.4;">${esc(sg.sub)}</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div class="grid-4" style="margin-top:14px;margin-bottom:14px;">
+        <div class="mini-stat"><div class="mini-label">Recall@5</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.recall}</div></div>
+        <div class="mini-stat"><div class="mini-label">Hallucination Rate</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.halluc}</div></div>
+        <div class="mini-stat"><div class="mini-label">P95 TTFT Latency</div><div class="mini-val mono">${mObj.latency}</div></div>
+        <div class="mini-stat"><div class="mini-label">Est. Cost / 1k Queries</div><div class="mini-val mono">${mObj.cost}</div></div>
+      </div>
+
+      <div class="rag-packet">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+          <strong style="color:#7dd3fc;">[TRACE PACKET · ${esc(mObj.name)}]</strong>
+          <span style="color:#34d399;">Top Match: ${esc(qObj.chunkHit)}</span>
+        </div>
+        <div style="color:${state.ragMode==="apex"?"#a7f3d0":"#fca5a5"};margin-bottom:6px;">${state.ragMode==="apex" ? `✓ ${esc(qObj.apexTrace)}` : `⚠ Risk (${esc(mObj.badge)}): ${esc(qObj.naiveFail)}`}</div>
+        <div style="color:#94a3b8;">Mandatory Qdrant/pgvector Pre-Filter: ${state.ragMode==="apex" ? esc(qObj.aclFilter) : '{ "warning": "ACL_FILTER_OMITTED — Cross-tenant leakage risk!" }'}</div>
+      </div>
+    </div>
+  `;
+}
+
 function renderProve() {
   const { projects, certifications, phases, proof_passed } = state.db;
   const st = computeStats(), gatesPassed = [1,2,3,4,5,6].filter((p) => phases[String(p)].proof_test.every((_, idx) => proof_passed[`p${p}_${idx}`])).length;
 
   document.getElementById("view-prove").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div><span class="spot-eyebrow">PORTFOLIO &amp; PROOF LAB</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Build &amp; Prove Mastery Studio</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Measured numbers + live systems win ₹42–70 LPA offers.</p></div>
+      <div><span class="spot-eyebrow">PORTFOLIO &amp; PROOF LAB</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Build, RAG Simulator &amp; Exit Gate Studio</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Measured numbers + live systems win ₹42–70 LPA offers.</p></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Projects</div><div class="mini-val mono" style="color:#fff;">${st.prjDone}/4</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Certs</div><div class="mini-val mono" style="color:#fff;">${st.certsDone}/4</div></div>
@@ -730,12 +1105,13 @@ function renderProve() {
     </div>
 
     <div class="seg-bar">
-      <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Architecture Builds</button>
-      <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 4 Certifications Deck</button>
-      <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 6 Phase Exit Gate Vault</button>
+      <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Builds</button>
+      <button class="seg-btn ${state.proveTab==="rag"?"active":""}" onclick="state.proveTab='rag';renderProve()">🔬 Live RAG &amp; Eval Lab</button>
+      <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 4 Certifications</button>
+      <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 6 Exit Gates</button>
     </div>
 
-    ${state.proveTab === "projects" ? `
+    ${state.proveTab === "rag" ? renderRagSimulatorHTML() : state.proveTab === "projects" ? `
       <div class="grid-2">
         ${projects.map((p, idx) => {
           const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-blue";
@@ -790,7 +1166,7 @@ function updateCertStatus(id, val) { const c = state.db.certifications.find((x) 
 function toggleProof(key, ev) { state.db.proof_passed[key] = !state.db.proof_passed[key]; if (state.db.proof_passed[key] && ev) burstConfetti(ev.clientX, ev.clientY); persist(); renderProve(); }
 
 // =========================================================================
-// VIEW 4: PRACTICE (LEETCODE + 18 SYSDESIGN + 3D PERSPECTIVE FLASHCARDS)
+// VIEW 4: PRACTICE (LEETCODE CARDS + 18 SYSDESIGN + 15M MOCK + 3D FLASHCARDS)
 // =========================================================================
 function renderDifficultyDonutSVG(leetcode) {
   const isSol = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
@@ -807,8 +1183,111 @@ function toggleFlashcardMastered(id, ev) {
   persist(); refreshAll();
 }
 
+function formatMockSec(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0"), s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function toggleMockTimer() {
+  if (state.mockRunning) {
+    clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false;
+    renderPractice(); return;
+  }
+  if (state.mockSecLeft <= 0) state.mockSecLeft = 900;
+  state.mockRunning = true;
+  renderPractice();
+  state.mockInterval = setInterval(() => {
+    state.mockSecLeft = Math.max(0, state.mockSecLeft - 1);
+    const el = document.getElementById("mockClock");
+    if (el) el.textContent = formatMockSec(state.mockSecLeft);
+    if (state.mockSecLeft <= 0) {
+      clearInterval(state.mockInterval); state.mockInterval = null; state.mockRunning = false;
+      toast("⏰ 15-Min Interview Window Complete — Score yourself!");
+      if (state.activeView === "practice" && state.practiceTab === "mock") renderPractice();
+    }
+  }, 1000);
+}
+
+function resetMockTimer() {
+  if (state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; }
+  state.mockRunning = false;
+  state.mockSecLeft = 900;
+  renderPractice();
+}
+
+function scoreMockAttempt(qId, qLabel, tier, xpGain, ev) {
+  if (!Array.isArray(state.db.mock_history)) state.db.mock_history = [];
+  state.db.mock_history.unshift({ id: Date.now(), qid: qId, label: qLabel, tier, xp: xpGain, date: isoToday() });
+  if (state.mockInterval) { clearInterval(state.mockInterval); state.mockInterval = null; }
+  state.mockRunning = false; state.mockSecLeft = 900; state.mockShowRubric = false;
+  state.mockIdx = (state.mockIdx + 1) % MOCK_QUESTIONS.filter((q) => state.mockCat === "ALL" || q.cat === state.mockCat).length;
+  if (xpGain >= 20 && ev && ev.clientX) burstConfetti(ev.clientX, ev.clientY);
+  persist(); toast(`🎙 Logged "${tier}" (+${xpGain} XP)`); refreshAll();
+}
+
+function renderMockSimulatorHTML() {
+  const pool = MOCK_QUESTIONS.filter((q) => state.mockCat === "ALL" || q.cat === state.mockCat);
+  const safeIdx = ((state.mockIdx % pool.length) + pool.length) % pool.length;
+  const cur = pool[safeIdx];
+  const hist = state.db.mock_history || [];
+  return `
+    <div class="mock-arena stagger" style="--i:1;margin-bottom:16px;">
+      <div class="section-bar" style="margin-bottom:12px;">
+        <div>
+          <span class="badge badge-blue mono">${esc(cur.level)} · Q${safeIdx+1}/${pool.length}</span>
+          <h3 style="margin:6px 0 0;font-size:16px;">15-Minute Timed Interview Simulator</h3>
+        </div>
+        <div class="mock-clock-pill" id="mockClock">${formatMockSec(state.mockSecLeft)}</div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+        ${["ALL", "ML Theory", "RAG & LLMs", "CRM Domain", "SysDesign & Negotiation"].map((c) => `<button class="btn btn-sm ${state.mockCat===c?"btn-primary":"btn-outline"}" onclick="state.mockCat='${esc(c)}';state.mockIdx=0;state.mockShowRubric=false;renderPractice()">${esc(c)}</button>`).join("")}
+      </div>
+
+      <div class="copy-box" style="padding:18px;margin-bottom:14px;">
+        <div class="small muted" style="margin-bottom:6px;">Speak your architecture + failure mode + numbers out loud before revealing signals:</div>
+        <h2 style="margin:0;font-size:19px;line-height:1.38;">"${esc(cur.q)}"</h2>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+        <button class="btn ${state.mockRunning?"btn-amber":"btn-primary"}" onclick="toggleMockTimer()">${state.mockRunning ? "⏸ Pause 15m Clock" : "▶ Start 15m Clock"}</button>
+        <button class="btn btn-outline" onclick="resetMockTimer()">↺ Reset 15:00</button>
+        <button class="btn btn-outline" onclick="state.mockShowRubric=!state.mockShowRubric;renderPractice()">${state.mockShowRubric ? "🙈 Hide Hiring Rubric" : "👁 Reveal Hiring Signals"}</button>
+        <button class="btn btn-ghost" onclick="state.mockIdx=${safeIdx+1};state.mockShowRubric=false;resetMockTimer()">Next Question ›</button>
+      </div>
+
+      ${state.mockShowRubric ? `
+        <div class="copy-box" style="border-left:4px solid var(--emerald);margin-bottom:14px;">
+          <strong style="font-size:12.5px;color:var(--emerald-text);display:block;margin-bottom:6px;">KEY HIRING SIGNALS (₹42–70 LPA BAR)</strong>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;">
+            ${cur.rubric.map((r) => `<li style="margin-bottom:4px;">${esc(r)}</li>`).join("")}
+          </ul>
+        </div>
+      ` : ""}
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid var(--border);">
+        <span class="small muted">Self-Score to log round &amp; advance:</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-danger btn-sm" onclick="scoreMockAttempt('${cur.id}','${esc(cur.cat)}','Missed',5,event)">Missed (+5 XP)</button>
+          <button class="btn btn-amber btn-sm" onclick="scoreMockAttempt('${cur.id}','${esc(cur.cat)}','Good',20,event)">Good (+20 XP)</button>
+          <button class="btn btn-emerald btn-sm" onclick="scoreMockAttempt('${cur.id}','${esc(cur.cat)}','Strong Hire',40,event)">Strong Hire (+40 XP)</button>
+        </div>
+      </div>
+    </div>
+
+    ${hist.length > 0 ? `
+      <div class="surface-card stagger" style="--i:2;">
+        <div class="section-bar" style="margin-bottom:10px;"><h3 class="section-title">Logged Mock Rounds (${hist.length})</h3><button class="btn btn-ghost btn-sm" onclick="state.db.mock_history=[];persist();refreshAll()">Clear History</button></div>
+        <div class="clean-list">
+          ${hist.slice(0, 8).map((h) => `<div class="clean-row"><div class="row-text"><div class="row-title">${esc(h.label)}</div><div class="row-meta"><span class="mono">${esc(h.date)}</span><span class="badge ${h.tier==="Strong Hire"?"badge-green":h.tier==="Good"?"badge-amber":"badge-red"}">${esc(h.tier)}</span><span class="mono">+${h.xp} XP</span></div></div></div>`).join("")}
+        </div>
+      </div>
+    ` : ""}
+  `;
+}
+
 function renderPractice() {
-  const { leetcode, dsa_patterns, sysdesign, flashcards_mastered } = state.db;
+  const { leetcode, dsa_patterns, sysdesign, flashcards_mastered, mock_history } = state.db;
   const todayStr = isoToday(), isSolved = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
   const revStat = (r) => !isSolved(r) ? "Pending" : r.revisited === "Yes" ? "Revised" : !r.date ? "Add Date" : r.revisit_date < todayStr ? "OVERDUE" : r.revisit_date === todayStr ? "DUE TODAY" : "Scheduled";
   const solvedRows = leetcode.filter(isSolved), overdueList = leetcode.filter((r) => ["OVERDUE", "DUE TODAY"].includes(revStat(r)));
@@ -824,18 +1303,19 @@ function renderPractice() {
 
   document.getElementById("view-practice").innerHTML = `
     <div class="cockpit-banner stagger" style="--i:0;">
-      <div><span class="spot-eyebrow">INTERVIEW WAR ROOM · DSA + 18 SYSTEM DESIGNS + 3D RECALL</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; Active Recall Arena</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern speed, 6-pillar LLM system drills &amp; interactive 3D theory flashcards.</p></div>
+      <div><span class="spot-eyebrow">INTERVIEW WAR ROOM · DSA + 18 SYS DESIGNS + 15M MOCK + 3D RECALL</span><h1 style="margin:4px 0;font-size:22px;color:#fff;">Coding &amp; Active Interview Arena</h1><p style="margin:0;font-size:13px;color:#e2e8f0;">Pattern speed, 6-pillar LLM drills, 15m timed mocks &amp; 3D recall flashcards.</p></div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Solved</div><div class="mini-val mono" style="color:#fff;">${solvedRows.length}/200</div></div>
-        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">SysDesigns</div><div class="mini-val mono" style="color:#fff;">${sysdesign.filter(x=>x.practiced==="Yes").length}/18</div></div>
+        <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Mocks</div><div class="mini-val mono" style="color:#fff;">${(mock_history||[]).length}</div></div>
         <div class="mini-stat" style="background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2);color:#fff;"><div class="mini-label" style="color:#a5f3fc;">Recall</div><div class="mini-val mono" style="color:#fff;">${totalMastered}/${FLASHCARDS.length}</div></div>
       </div>
     </div>
 
     <div class="seg-bar">
-      <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${solvedRows.length} / 200)</button>
-      <button class="seg-btn ${state.practiceTab==="sys"?"active":""}" onclick="state.practiceTab='sys';renderPractice()">📐 18 Architecture Blueprints (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
-      <button class="seg-btn ${state.practiceTab==="cards"?"active":""}" onclick="state.practiceTab='cards';renderPractice()">🃏 3D Flashcard Arena (${totalMastered}/${FLASHCARDS.length})</button>
+      <button class="seg-btn ${state.practiceTab==="dsa"?"active":""}" onclick="state.practiceTab='dsa';renderPractice()">⚡ LeetCode (${solvedRows.length}/200)</button>
+      <button class="seg-btn ${state.practiceTab==="sys"?"active":""}" onclick="state.practiceTab='sys';renderPractice()">📐 18 SysDesigns (${sysdesign.filter(x=>x.practiced==='Yes').length}/18)</button>
+      <button class="seg-btn ${state.practiceTab==="mock"?"active":""}" onclick="state.practiceTab='mock';renderPractice()">🎙 15m Timed Mock (${(mock_history||[]).length})</button>
+      <button class="seg-btn ${state.practiceTab==="cards"?"active":""}" onclick="state.practiceTab='cards';renderPractice()">🃏 3D Flashcards (${totalMastered}/${FLASHCARDS.length})</button>
     </div>
 
     ${state.practiceTab === "dsa" ? `
@@ -846,11 +1326,36 @@ function renderPractice() {
       </div>
       <div class="pattern-grid stagger" style="--i:2;">${patCards.map((x) => `<div class="pattern-tile ${f.pattern===x.p?"active":""}" onclick="state.dsaFilter.pattern=(state.dsaFilter.pattern==='${esc(x.p)}'?'ALL':'${esc(x.p)}');renderPractice();"><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:5px;"><span>${esc(x.p)}</span><span class="mono">${x.sol}/${x.tot}</span></div><div class="progress-track"><div class="progress-fill ${x.pct===100?"is-done":""}" style="width:${x.pct}%"></div></div></div>`).join("")}</div>
       <div class="toolbar"><select id="dfPat"><option value="ALL">All 16 Patterns</option>${dsa_patterns.map(p=>`<option value="${esc(p)}" ${f.pattern===p?"selected":""}>${esc(p)}</option>`).join("")}</select><select id="dfDiff"><option value="ALL">All Diff</option>${["Easy","Medium","Hard"].map(d=>`<option value="${d}" ${f.diff===d?"selected":""}>${d}</option>`).join("")}</select><select id="dfStat"><option value="ALL" ${f.status==="ALL"?"selected":""}>All (${leetcode.length})</option><option value="Pending" ${f.status==="Pending"?"selected":""}>Pending</option><option value="Solved" ${f.status==="Solved"?"selected":""}>Solved</option><option value="Overdue" ${f.status==="Overdue"?"selected":""}>Due/Overdue</option></select><input type="text" class="grow" id="dfQ" placeholder="Search problem..." value="${esc(f.q)}" /><button class="btn btn-primary btn-sm" onclick="openLCModal(null)">+ Add Problem</button></div>
-      <div class="surface-card table-wrap"><table class="clean-table"><thead><tr><th>Problem</th><th>Pattern</th><th>Diff</th><th>Solved</th><th>Time</th><th>Revisit (+7d)</th><th>Key Idea</th><th>Action</th></tr></thead><tbody>${filteredLC.map((r) => { const rs = revStat(r), dCls = r.difficulty==="Easy"?"badge-green":r.difficulty==="Medium"?"badge-amber":"badge-red", rCls = rs==="OVERDUE"?"badge-red":rs==="DUE TODAY"?"badge-amber":rs==="Revised"?"badge-green":"badge"; return `<tr><td><strong>${esc(r.problem)}</strong></td><td><span class="badge">${esc(r.pattern)}</span></td><td><span class="badge ${dCls}">${esc(r.difficulty)}</span></td><td>${isSolved(r)?`<span class="badge badge-green">${esc(r.solved_alone)}</span>`:'<span class="muted small">Pending</span>'}</td><td class="mono">${r.time_min?`${r.time_min}m`:"—"}</td><td class="mono">${r.revisit_date||"—"} ${isSolved(r)?`<div><span class="badge ${rCls}">${rs}</span></div>`:""}</td><td class="small">${esc(r.key_idea||"—")}</td><td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button> ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs)?`<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>`:""}</td></tr>`; }).join("")}</tbody></table></div>
+      <div class="clean-list">
+        ${filteredLC.map((r, idx) => {
+          const rs = revStat(r), dCls = r.difficulty==="Easy"?"badge-green":r.difficulty==="Medium"?"badge-amber":"badge-red", rCls = rs==="OVERDUE"?"badge-red":rs==="DUE TODAY"?"badge-amber":rs==="Revised"?"badge-green":"badge";
+          return `
+            <div class="clean-row ${isSolved(r)?"is-done":""}" style="--i:${Math.min(idx,10)};">
+              <div class="row-left" onclick="openLCModal(${r.id})">
+                <div class="row-text">
+                  <div class="row-title">${esc(r.problem)}</div>
+                  <div class="row-meta">
+                    <span class="badge">${esc(r.pattern)}</span>
+                    <span class="badge ${dCls}">${esc(r.difficulty)}</span>
+                    ${isSolved(r) ? `<span class="badge badge-green">${esc(r.solved_alone)}</span>` : `<span class="muted">Pending</span>`}
+                    ${r.time_min ? `<span class="mono">${r.time_min}m</span>` : ""}
+                    ${r.revisit_date ? `<span class="badge ${rCls}">Rev: ${esc(r.revisit_date)} (${rs})</span>` : ""}
+                    ${r.key_idea ? `<span>💡 ${esc(r.key_idea)}</span>` : ""}
+                  </div>
+                </div>
+              </div>
+              <div class="row-actions">
+                <button class="btn btn-outline btn-sm" onclick="openLCModal(${r.id})">${isSolved(r)?"Edit":"Log"}</button>
+                ${["OVERDUE","DUE TODAY","Scheduled"].includes(rs)?`<button class="btn btn-emerald btn-sm" onclick="markLCRevised(${r.id})">✓ Revised</button>`:""}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
     ` : state.practiceTab === "sys" ? `
       <div class="toolbar"><button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderPractice()">All (18)</button><button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderPractice()">9 LLM SysDesign</button><button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderPractice()">9 Hybrid ML SysDesign</button></div>
       <div class="grid-3">${sysdesign.filter(x => state.sysFilter==="ALL" || x.category===state.sysFilter).map((s, idx) => { const stars = "★".repeat(s.confidence||0) + "☆".repeat(5-(s.confidence||0)); return `<div class="surface-card sd-card stagger" style="--i:${Math.min(idx,10)};"><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;"><span class="badge badge-blue mono">${esc(s.id)} · ${esc(s.when)}</span><span class="badge ${s.practiced==="Yes"?"badge-green":""}">${s.practiced==="Yes"?"✓ Practiced":"Pending"}</span></div><h4 style="margin:0 0 6px;font-size:15px;">${esc(s.name)}</h4><div class="small muted" style="margin-bottom:8px;">${esc(s.tradeoffs)}</div></div><div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border);"><span class="star-meter" title="Confidence ${s.confidence||0}/5">${stars}</span><button class="btn btn-primary btn-sm" onclick="openSDModal('${esc(s.id)}')">▶ 6-Pillar Drill</button></div></div>`; }).join("")}</div>
-    ` : `
+    ` : state.practiceTab === "mock" ? renderMockSimulatorHTML() : `
       <div class="toolbar" style="justify-content:center;">
         ${["ALL", "Python/SQL", "ML Theory", "GenAI/RAG", "Evals & Negotiation"].map((c) => `<button class="btn btn-sm ${state.cardCat===c?"btn-primary":"btn-outline"}" onclick="state.cardCat='${esc(c)}';state.cardIdx=0;state.cardFlipped=false;renderPractice()">${esc(c)}</button>`).join("")}
       </div>
@@ -870,7 +1375,7 @@ function renderPractice() {
               <span class="small muted">Click to flip back ↻</span>
             </div>
             <p style="font-size:15px;line-height:1.55;margin:12px 0;font-weight:500;">${esc(curCard.a)}</p>
-            <div class="small muted">If you missed key reasoning, click Review Next; otherwise mark Mastered (+10 XP).</div>
+            <div class="small muted">If you missed key reasoning, click Next; otherwise mark Mastered (+10 XP).</div>
           </div>
         </div>
       </div>
@@ -958,12 +1463,12 @@ function renderCareer() {
       </div>
       <div class="surface-card stagger" style="--i:4;">
         <div class="section-bar"><div><h3 class="section-title">30–50 Company Outreach &amp; Interview Pipeline</h3><div class="small muted">Never share current CTC first; anchor on role scope &amp; market band.</div></div><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">+ Add Target Company</button></div>
-        ${pipeline.length === 0 ? `<div class="alert-pill alert-blue" style="margin-bottom:0;"><span>Add your 30–50 target companies starting Phase 4.</span><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button></div>` : `<div class="table-wrap"><table class="clean-table"><thead><tr><th>Company</th><th>Tier</th><th>Target Role</th><th>Contact</th><th>Stage</th><th>Follow-Up</th><th>Offer</th><th>Next Step</th><th>Edit</th></tr></thead><tbody>${pipeline.map((p) => `<tr><td><strong>${esc(p.company)}</strong></td><td class="small">${esc(p.tier)}</td><td class="small">${esc(p.role)}</td><td class="small muted">${esc(p.contact)}</td><td><span class="badge">${esc(p.stage)}</span></td><td class="small mono">${p.date_sent ? addDays(p.date_sent, 7) : "—"}</td><td class="mono"><strong>${p.offer_lpa ? `₹${p.offer_lpa}L` : "—"}</strong></td><td class="small">${esc(p.next_action || "—")}</td><td style="white-space:nowrap;"><button class="btn btn-outline btn-sm" onclick="openPipelineModal(${p.id})">Edit</button> <button class="btn btn-ghost btn-sm" onclick="delPipe(${p.id})">🗑</button></td></tr>`).join("")}</tbody></table></div>`}
+        ${pipeline.length === 0 ? `<div class="alert-pill alert-blue" style="margin-bottom:0;"><span>Add your 30–50 target companies starting Phase 4.</span><button class="btn btn-primary btn-sm" onclick="openPipelineModal(null)">Add First Company</button></div>` : `<div class="clean-list">${pipeline.map((p) => `<div class="clean-row"><div class="row-text"><div class="row-title">${esc(p.company)} · <span class="muted">${esc(p.role)}</span></div><div class="row-meta"><span class="badge">${esc(p.tier)}</span><span class="badge badge-blue">${esc(p.stage)}</span>${p.contact?`<span>👤 ${esc(p.contact)}</span>`:""}${p.date_sent?`<span class="mono">Follow-up: ${addDays(p.date_sent, 7)}</span>`:""}${p.offer_lpa?`<strong class="mono" style="color:var(--emerald-text);">₹${p.offer_lpa}L</strong>`:""}${p.next_action?`<span>→ ${esc(p.next_action)}</span>`:""}</div></div><div class="row-actions"><button class="btn btn-outline btn-sm" onclick="openPipelineModal(${p.id})">Edit</button><button class="btn btn-ghost btn-sm" onclick="delPipe(${p.id})">🗑</button></div></div>`).join("")}</div>`}
       </div>
     ` : `
       <div class="grid-2">
         <div class="surface-card stagger" style="--i:1;"><h3 class="section-title" style="margin-bottom:12px;">Portal Settings</h3><div class="form-grid"><div class="form-field"><label>Start Date (Day 1 = Mon)</label><input type="date" id="setStart" value="${esc(settings.start_date)}" /></div><div class="form-field"><label>Weekly Hours Target</label><input type="number" step="1" id="setHrs" value="${settings.weekly_hrs_target}" /></div><div class="form-field"><label>Step-1 Floor (LPA)</label><input type="number" id="setFloor" value="${settings.floor_lpa}" /></div><div class="form-field"><label>Hybrid Target (LPA)</label><input type="number" id="setTarget" value="${settings.target_lpa}" /></div></div><button class="btn btn-primary" onclick="saveSettings()">Save Settings</button></div>
-        <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><h3 class="section-title">Data Vault &amp; Export</h3><span class="badge badge-blue mono">${kbUsed} KB Local</span></div><p class="small muted">All 1,512 tasks, LeetCode rows, 18 SysDesigns &amp; flashcards auto-save locally. Export JSON before switching devices.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;"><button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button><button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button><label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label></div></div>
+        <div class="surface-card stagger" style="--i:2;"><div class="section-bar"><h3 class="section-title">Data Vault &amp; Export</h3><span class="badge badge-blue mono">${kbUsed} KB Local</span></div><p class="small muted">All 1,512 tasks, LeetCode rows, 18 SysDesigns, mock rounds &amp; flashcards auto-save locally. Export JSON before switching devices.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;"><button class="btn btn-emerald" onclick="exportCSV()">⬇ Export CSV (Excel)</button><button class="btn btn-outline" onclick="exportJSON()">⬇ Download JSON Backup</button><label class="btn btn-outline" style="cursor:pointer;">⬆ Restore JSON<input type="file" accept=".json" style="display:none;" onchange="importJSON(event)" /></label></div></div>
       </div>
     `}
   `;
@@ -1006,16 +1511,18 @@ function closeCmdPalette() { document.getElementById("cmdBackdrop").classList.ad
 function renderCmdResults(q) {
   const term = q.trim().toLowerCase(), items = [];
   [
-    { label: "Today Focus, AI Copilot, Radar & Heatmap", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
+    { label: "Today Focus, Trajectory Curve, Co-Pilot & Radar", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
     { label: "Open Deep Work Zen Mode (25m + Sound)", meta: "Focus", act: "closeCmdPalette();openZenOverlay()" },
     { label: "Skill Dependency Graph & Roadmap", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
+    { label: "Live RAG & Eval Pipeline Simulator (CRM RBAC)", meta: "Build & Lab", act: "closeCmdPalette();state.proveTab='rag';switchView('prove')" },
     { label: "4 Hybrid Architecture Builds", meta: "Key 3", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
-    { label: "6 Rule-of-Proof Exit Gate Vault", meta: "Build & Prove", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
+    { label: "6 Rule-of-Proof Exit Gate Vault", meta: "Build & Lab", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },
+    { label: "15-Minute Timed Mock Interview Simulator", meta: "Practice", act: "closeCmdPalette();state.practiceTab='mock';switchView('practice')" },
     { label: "3D Interview Flashcard Arena (16 Cards)", meta: "Practice", act: "closeCmdPalette();state.practiceTab='cards';switchView('practice')" },
     { label: "LeetCode (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
     { label: "LinkedIn Preview & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Visualizer", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
-    { label: "Toggle Night Vision / Day Studio Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
+    { label: "Toggle Night Vision / Day Aurora Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
   ].filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
   if (term.length >= 2) {
     state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => items.push({ label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`, meta: t.category, act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})` }));
@@ -1098,6 +1605,7 @@ function savePipe(id) {
 function delPipe(id) { state.db.pipeline = state.db.pipeline.filter((x) => x.id !== id); persist(); toast("Removed."); refreshAll(); }
 
 function saveSettings() { state.db.settings.start_date = document.getElementById("setStart").value; state.db.settings.weekly_hrs_target = Number(document.getElementById("setHrs").value || 20); state.db.settings.floor_lpa = Number(document.getElementById("setFloor").value || 22); state.db.settings.target_lpa = Number(document.getElementById("setTarget").value || 42); persist(); toast("⚙ Settings saved!"); refreshAll(); }
+
 function dlBlob(txt, mime, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 function exportJSON() { dlBlob(JSON.stringify(state.db, null, 2), "application/json", "hybrid_aiml_72w_backup.json"); toast("⬇ Backup downloaded!"); }
 function exportCSV() { const s = state.db.settings.start_date || "2026-12-28", q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`, rows = [["#","Phase","Week","Day","Date","Category","Topic","Task","PlannedHrs","Done","ActualHrs","Notes"].join(",")]; for (const t of state.db.tasks) rows.push([t.id, t.phase, t.week, t.day_name, addDays(s, t.day_offset), t.category, t.topic, t.description, t.planned_hrs, t.done ? "Yes" : "No", t.actual_hrs ?? "", t.notes].map(q).join(",")); dlBlob(rows.join("\n"), "text/csv", "Hybrid_ML_GenAI_72Week_Roadmap.csv"); toast("⬇ CSV exported!"); }
