@@ -1351,7 +1351,7 @@ function renderRagSimulatorHTML() {
         <div class="mini-stat"><div class="mini-label">Recall@5</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.recall}</div></div>
         <div class="mini-stat"><div class="mini-label">Hallucination Rate</div><div class="mini-val mono" style="color:${state.ragMode==='apex'?'var(--emerald)':state.ragMode==='hybrid'?'var(--amber)':'var(--red)'};">${mObj.halluc}</div></div>
         <div class="mini-stat"><div class="mini-label">P95 TTFT Latency</div><div class="mini-val mono">${mObj.latency}</div></div>
-        <div class="mini-stat"><div class="mini-label">Est. Cost / 1k Queries</div><div class="mini-val mono">${mObj.cost}</div></div>
+        <div class="mini-stat"><div class="mini-label">Sim. LLM Cost / 1k</div><div class="mini-val mono">${mObj.cost}</div></div>
       </div>
       <div class="rag-packet">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;"><strong style="color:#7dd3fc;">[TRACE PACKET · ${esc(mObj.name)}]</strong><span style="color:#34d399;">Top Match: ${esc(qObj.chunkHit)}</span></div>
@@ -1389,7 +1389,7 @@ function renderBpeRouterHTML() {
   return `
     <div class="surface-card stagger" style="--i:2;">
       <div class="section-bar" style="margin-bottom:10px;">
-        <div><span class="badge badge-green mono">PHASE 3–4 TOKEN ECONOMICS &amp; MODEL ROUTER</span><h3 style="margin:6px 0 2px;font-size:17px;">Live BPE Subword Tokenizer &amp; Inference Cost Cut</h3></div>
+        <div><span class="badge badge-green mono">PHASE 3–4 TOKEN ECONOMICS · FREE SIMULATION (₹0)</span><h3 style="margin:6px 0 2px;font-size:17px;">Live BPE Subword Tokenizer &amp; Inference Cost Cut</h3></div>
         <span class="badge badge-blue mono" id="bpeTokHeadBadge">${toks.length} subword tokens</span>
       </div>
       <div class="form-field" style="margin-bottom:10px;">
@@ -1404,8 +1404,8 @@ function renderBpeRouterHTML() {
         <input type="range" min="10" max="500" step="10" value="${state.ragQpsK}" oninput="state.ragQpsK=Number(this.value);renderProve()" style="flex:1;min-width:140px;" />
       </div>
       <div class="stat-strip" style="margin-bottom:0;">
-        <div class="mini-stat"><div class="mini-label">Monolithic Frontier</div><div class="mini-val mono" style="color:var(--red);">$${monoMonthly.toLocaleString()}/mo</div></div>
-        <div class="mini-stat"><div class="mini-label">Semantic Cache + Router</div><div class="mini-val mono" style="color:var(--emerald);">$${apexMonthly.toLocaleString()}/mo</div></div>
+        <div class="mini-stat"><div class="mini-label">Sim. Monolithic Bill</div><div class="mini-val mono" style="color:var(--red);">$${monoMonthly.toLocaleString()}/mo</div></div>
+        <div class="mini-stat"><div class="mini-label">Sim. Cached + Routed</div><div class="mini-val mono" style="color:var(--emerald);">$${apexMonthly.toLocaleString()}/mo</div></div>
         <div class="mini-stat"><div class="mini-label">Cost Reduction</div><div class="mini-val mono">76% Saved ✓</div></div>
       </div>
     </div>
@@ -2053,18 +2053,19 @@ function renderSysComposerHTML(sysList) {
   return `
     <div class="surface-card stagger" style="--i:0;margin-bottom:16px;">
       <div class="section-bar" style="margin-bottom:10px;">
-        <div><span class="badge badge-blue mono">INTERACTIVE SYSTEM DESIGN COMPOSER · ${esc(act.id)}</span><h3 style="margin:6px 0 2px;font-size:17px;">${esc(act.name)} — Component Topology Sandbox</h3><div class="small muted">Toggle architecture blocks live to measure P95 Latency, Cost/1k &amp; Enterprise Security Score.</div></div>
+        <div><span class="badge badge-blue mono">INTERACTIVE SYSTEM DESIGN COMPOSER · ${esc(act.id)} (SIMULATOR — ₹0 REAL COST)</span><h3 style="margin:6px 0 2px;font-size:17px;">${esc(act.name)} — Component Topology Sandbox</h3><div class="small muted">Practice sandbox only (no fees to pay): toggle architecture blocks to test estimated company cloud/API latency, cost &amp; security.</div></div>
         <span class="badge ${sec>=80?"badge-green":sec>=50?"badge-amber":"badge-red"} mono">Security ${sec}%</span>
       </div>
       <div class="topo-grid">
         ${SYS_TOPOLOGY_NODES.map((n) => {
           const on = !!state.sysNodes[n.key];
-          return `<button class="topo-node ${on?"is-on":""}" onclick="toggleSysNode('${n.key}')"><div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:12px;">${esc(n.label)}</strong><span class="mono small">${on?"ON":"OFF"}</span></div><div class="small muted mono">${n.lat>=0?"+":""}${n.lat}ms · ${n.cost>=0?"+":""}$${n.cost.toFixed(2)}/1k</div></button>`;
+          const cStr = n.cost < 0 ? `-$${Math.abs(n.cost).toFixed(2)}` : `+$${n.cost.toFixed(2)}`;
+          return `<button class="topo-node ${on?"is-on":""}" onclick="toggleSysNode('${n.key}')"><div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:12px;">${esc(n.label)}</strong><span class="mono small">${on?"ON":"OFF"}</span></div><div class="small muted mono">${n.lat>=0?"+":""}${n.lat}ms · ${cStr}/1k</div></button>`;
         }).join("")}
       </div>
       <div class="stat-strip" style="margin-bottom:${warnings.length?"10px":"0"};">
         <div class="mini-stat"><div class="mini-label">Est. P95 Latency</div><div class="mini-val mono" style="color:${lat<=320?"var(--emerald)":"var(--amber)"};">${lat} ms</div></div>
-        <div class="mini-stat"><div class="mini-label">Cost / 1k Queries</div><div class="mini-val mono" style="color:${cost<=1.6?"var(--emerald)":"var(--amber)"};">$${cost.toFixed(2)}</div></div>
+        <div class="mini-stat"><div class="mini-label">Simulated App Cost / 1k</div><div class="mini-val mono" style="color:${cost<=1.6?"var(--emerald)":"var(--amber)"};">$${cost.toFixed(2)}</div></div>
         <div class="mini-stat"><div class="mini-label">Production Readiness</div><div class="mini-val mono" style="color:${sec>=80?"var(--emerald)":"var(--red)"};">${sec}%</div></div>
       </div>
       ${warnings.length ? `<div class="alert-pill alert-red" style="margin-bottom:0;font-size:12.5px;"><span>⚠ ${esc(warnings[0])}</span></div>` : `<div class="alert-pill alert-blue" style="margin-bottom:0;font-size:12.5px;"><span>✓ Enterprise ₹42–70L Spec Satisfied: Guardrails, Cache, Hybrid+Rerank &amp; RBAC Active.</span></div>`}
