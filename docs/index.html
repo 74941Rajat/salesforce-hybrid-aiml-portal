@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CareerOS — Salesforce to Hybrid ML + GenAI</title>
+  <title>CareerOS — Hybrid ML + GenAI Engineering Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -14,10 +14,10 @@
     <header class="navbar">
       <div class="navbar-inner">
         <div class="brand" onclick="switchView('hub')" role="button" tabindex="0">
-          <div class="logo-mark">AI</div>
+          <div class="logo-mark">OS</div>
           <div class="brand-meta">
-            <div class="brand-title">CareerOS</div>
-            <div class="brand-sub">Salesforce → ₹42–70L Hybrid AI</div>
+            <div class="brand-title">CareerOS <span class="ver-tag">PRO</span></div>
+            <div class="brand-sub">Salesforce → ₹42–70L Hybrid ML + GenAI</div>
           </div>
         </div>
 
@@ -32,12 +32,12 @@
         </nav>
 
         <div class="nav-actions">
-          <button class="cmd-trigger" id="btnCmdOpen" title="Quick Search & Jump (Ctrl+K)">
-            <span>🔍 Search</span>
+          <button class="cmd-trigger" id="btnCmdOpen" title="Command Palette (Ctrl+K)">
+            <span>⌘ Search</span>
             <kbd>Ctrl K</kbd>
           </button>
           <span class="streak-chip" id="pillStreak" title="Active Study Streak">🔥 0d</span>
-          <button class="icon-pill" id="btnTheme" title="Toggle Dark / Light Mode">🌙</button>
+          <button class="theme-pill" id="btnTheme" title="Toggle Night Vision / Daylight Mode (Shortcut: D)">🌙 Night</button>
         </div>
       </div>
     </header>
@@ -47,13 +47,13 @@
         <div class="focus-bar-left">
           <span class="pulse-dot"></span>
           <div class="min-0">
-            <div class="focus-kicker">FOCUS SESSION ACTIVE</div>
+            <div class="focus-kicker" id="timerModeLabel">LIVE FOCUS SESSION</div>
             <div class="focus-title" id="timerTaskTitle">...</div>
           </div>
         </div>
         <div class="focus-bar-right">
           <span class="focus-clock mono" id="timerClock">00:00:00</span>
-          <button class="btn btn-emerald btn-sm" id="btnTimerDone">✓ Complete</button>
+          <button class="btn btn-emerald btn-sm" id="btnTimerDone">✓ Complete &amp; Log</button>
           <button class="btn btn-amber btn-sm" id="btnTimerPause">⏸ Pause</button>
           <button class="btn btn-glass btn-sm" id="btnTimerCancel">Cancel</button>
         </div>
@@ -74,18 +74,18 @@
     </main>
   </div>
 
-  <!-- Slide-Over Inspector Drawer (Task Details, Notes & Time Logger) -->
+  <!-- Slide-Over Inspector Drawer -->
   <div class="drawer-backdrop hidden" id="drawerBackdrop">
-    <aside class="drawer-panel" aria-label="Details Inspector">
+    <aside class="drawer-panel" aria-label="Task Inspector">
       <div class="drawer-head">
-        <h3 id="drawerTitle">Details</h3>
+        <h3 id="drawerTitle">Inspector</h3>
         <button class="icon-pill" id="btnDrawerClose">✕</button>
       </div>
       <div class="drawer-body" id="drawerBody"></div>
     </aside>
   </div>
 
-  <!-- Center Modal (Projects / LeetCode / SysDesign / Pipeline Forms) -->
+  <!-- Form Modal -->
   <div class="modal-backdrop hidden" id="modalBackdrop">
     <div class="modal-card">
       <div class="modal-head">
@@ -96,12 +96,12 @@
     </div>
   </div>
 
-  <!-- Command Palette Spotlight (Ctrl+K) -->
+  <!-- Global Command Palette (Ctrl+K) -->
   <div class="modal-backdrop hidden" id="cmdBackdrop">
     <div class="cmd-card">
       <div class="cmd-input-wrap">
-        <span>🔍</span>
-        <input type="text" id="cmdInput" placeholder="Jump to any tab, search 72-week topics (RAG, Agentforce, LoRA), or LeetCode..." autocomplete="off" />
+        <span style="font-size:15px;">⌘</span>
+        <input type="text" id="cmdInput" placeholder="Jump anywhere, search 1,512 tasks (Agentforce, RAG, LoRA), or press 1–5 / D..." autocomplete="off" />
         <button class="btn btn-ghost btn-sm" id="btnCmdClose">Esc</button>
       </div>
       <div class="cmd-results" id="cmdResults"></div>
