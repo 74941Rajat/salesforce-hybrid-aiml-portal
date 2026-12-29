@@ -76,6 +76,27 @@ const state = {
   audioNodes: [],
 };
 
+const THEMES = [
+  { id: "prism", name: "Prism Aurora", icon: "💠", vibe: "Indigo × Violet × Sky", p: "#4338ca", p2: "#0284c7", pd: "#38bdf8", p2d: "#818cf8", bgL: "#e3ebff", bgD: "#030610", spot: "linear-gradient(135deg,#0c1033 0%,#312e81 36%,#6d28d9 70%,#0284c7 100%)", rgbL: "67, 56, 202", rgbD: "56, 189, 248" },
+  { id: "emerald", name: "Emerald Core", icon: "🛸", vibe: "Jade × Glacial Aqua", p: "#047857", p2: "#0891b2", pd: "#34d399", p2d: "#22d3ee", bgL: "#e2f7f2", bgD: "#020e0d", spot: "linear-gradient(135deg,#052e2b 0%,#065f46 46%,#0369a1 100%)", rgbL: "5, 150, 105", rgbD: "52, 211, 153" },
+  { id: "crimson", name: "Nebula Pulse", icon: "🔮", vibe: "Magenta × Ultraviolet", p: "#7c3aed", p2: "#db2777", pd: "#f472b6", p2d: "#a78bfa", bgL: "#f3e8ff", bgD: "#0d0417", spot: "linear-gradient(135deg,#1f0a2b 0%,#5b21b6 48%,#be185d 100%)", rgbL: "192, 38, 211", rgbD: "244, 114, 182" },
+  { id: "cybercyan", name: "Cyber Cyan", icon: "⚡", vibe: "Electric Sky × Cobalt", p: "#0369a1", p2: "#2563eb", pd: "#22d3ee", p2d: "#60a5fa", bgL: "#e0f2fe", bgD: "#020814", spot: "linear-gradient(135deg,#04132b 0%,#0c4a6e 48%,#1d4ed8 100%)", rgbL: "2, 132, 199", rgbD: "34, 211, 238" },
+  { id: "solarflare", name: "Solar Flare", icon: "☀️", vibe: "Amber Flame × Tangerine", p: "#c2410c", p2: "#d97706", pd: "#fbbf24", p2d: "#fb923c", bgL: "#fff1e0", bgD: "#120702", spot: "linear-gradient(135deg,#2a0f04 0%,#9a3412 48%,#b45309 100%)", rgbL: "217, 119, 6", rgbD: "251, 191, 36" },
+  { id: "blossom", name: "Sakura Rose", icon: "🌸", vibe: "Rose Satin × Orchid", p: "#be185d", p2: "#9333ea", pd: "#fb7185", p2d: "#e879f9", bgL: "#fce7f3", bgD: "#14040c", spot: "linear-gradient(135deg,#2e071d 0%,#9d174d 48%,#6b21a8 100%)", rgbL: "219, 39, 119", rgbD: "251, 113, 133" },
+  { id: "goldlux", name: "Obsidian Gold", icon: "👑", vibe: "Champagne Gold × Indigo", p: "#a16207", p2: "#4338ca", pd: "#facc15", p2d: "#fbbf24", bgL: "#fef3c7", bgD: "#090803", spot: "linear-gradient(135deg,#181205 0%,#422006 46%,#312e81 100%)", rgbL: "161, 98, 7", rgbD: "250, 204, 21" },
+  { id: "arctic", name: "Arctic Frost", icon: "❄️", vibe: "Glacier Ice × Marine", p: "#1d4ed8", p2: "#0891b2", pd: "#7dd3fc", p2d: "#a5f3fc", bgL: "#e6f4fa", bgD: "#040b14", spot: "linear-gradient(135deg,#08192d 0%,#1e3a8a 48%,#0e7490 100%)", rgbL: "29, 78, 216", rgbD: "125, 211, 252" },
+  { id: "volcano", name: "Volcanic Lava", icon: "🌋", vibe: "Molten Ruby × Ember", p: "#b91c1c", p2: "#ea580c", pd: "#f87171", p2d: "#fb923c", bgL: "#fee2e2", bgD: "#120303", spot: "linear-gradient(135deg,#290606 0%,#7f1d1d 48%,#c2410c 100%)", rgbL: "220, 38, 38", rgbD: "248, 113, 113" },
+  { id: "mintnova", name: "Mint Nova", icon: "🌿", vibe: "Botanical Mint × Teal", p: "#0d9488", p2: "#16a34a", pd: "#5eead4", p2d: "#4ade80", bgL: "#dcfce7", bgD: "#02100b", spot: "linear-gradient(135deg,#05261e 0%,#0f766e 48%,#15803d 100%)", rgbL: "13, 148, 136", rgbD: "94, 234, 212" },
+  { id: "royal", name: "Royal Amethyst", icon: "💜", vibe: "Imperial Purple × Iris", p: "#6d28d9", p2: "#4f46e5", pd: "#c084fc", p2d: "#818cf8", bgL: "#ede9fe", bgD: "#080314", spot: "linear-gradient(135deg,#180838 0%,#4c1d95 48%,#3730a3 100%)", rgbL: "109, 40, 217", rgbD: "192, 132, 252" },
+  { id: "matrix", name: "Synth Matrix", icon: "🔋", vibe: "Neon Phosphor × Lime", p: "#15803d", p2: "#0d9488", pd: "#4ade80", p2d: "#2dd4bf", bgL: "#dcfce7", bgD: "#010b04", spot: "linear-gradient(135deg,#03190a 0%,#14532d 48%,#0f766e 100%)", rgbL: "21, 128, 61", rgbD: "74, 222, 128" },
+  { id: "sunset", name: "Synth Sunset", icon: "🌅", vibe: "Coral Horizon × Plum", p: "#e11d48", p2: "#d97706", pd: "#fb7185", p2d: "#fcd34d", bgL: "#ffe4e6", bgD: "#13050d", spot: "linear-gradient(135deg,#2a0819 0%,#9f1239 48%,#b45309 100%)", rgbL: "225, 29, 72", rgbD: "251, 113, 133" },
+  { id: "oceanic", name: "Deep Oceanic", icon: "🌊", vibe: "Abyssal Navy × Turquoise", p: "#0f766e", p2: "#1d4ed8", pd: "#2dd4bf", p2d: "#60a5fa", bgL: "#dff6f9", bgD: "#020b14", spot: "linear-gradient(135deg,#041c2c 0%,#0f766e 48%,#1e40af 100%)", rgbL: "15, 118, 110", rgbD: "45, 212, 191" },
+  { id: "titanium", name: "Titanium Steel", icon: "🛡", vibe: "Graphite Slate × Azure", p: "#334155", p2: "#0284c7", pd: "#cbd5e1", p2d: "#38bdf8", bgL: "#e2e8f0", bgD: "#070b12", spot: "linear-gradient(135deg,#0f172a 0%,#1e293b 48%,#0369a1 100%)", rgbL: "51, 65, 85", rgbD: "148, 163, 184" },
+  { id: "copper", name: "Cyber Bronze", icon: "🪙", vibe: "Terracotta Chrome × Teal", p: "#b45309", p2: "#0f766e", pd: "#fbbf24", p2d: "#2dd4bf", bgL: "#fef0db", bgD: "#100803", spot: "linear-gradient(135deg,#211104 0%,#78350f 48%,#0f766e 100%)", rgbL: "180, 83, 9", rgbD: "251, 191, 36" },
+  { id: "ultraviolet", name: "Ultraviolet", icon: "🎆", vibe: "Electric Berry × Sky", p: "#a21caf", p2: "#2563eb", pd: "#e879f9", p2d: "#38bdf8", bgL: "#fae8ff", bgD: "#0e0314", spot: "linear-gradient(135deg,#240633 0%,#701a75 48%,#1d4ed8 100%)", rgbL: "162, 28, 175", rgbD: "232, 121, 249" },
+  { id: "forest", name: "Alpine Pine", icon: "🌲", vibe: "Evergreen × Mist Cyan", p: "#166534", p2: "#0369a1", pd: "#86efac", p2d: "#38bdf8", bgL: "#e3f5ea", bgD: "#030c06", spot: "linear-gradient(135deg,#041c0d 0%,#166534 48%,#0369a1 100%)", rgbL: "22, 101, 52", rgbD: "134, 239, 172" },
+];
+
 const DAY_NAMES = [
   "Day 1 (Mon)",
   "Day 2 (Tue)",
@@ -429,14 +450,70 @@ function applyTheme(t, save = false) {
   const b = document.getElementById("btnTheme");
   if (b) b.textContent = t === "dark" ? "☀️ Day" : "🌙 Night";
   if (save) { state.db.settings.theme = t; persist(); }
+  applyAccent(state.db?.settings?.accent || document.documentElement.getAttribute("data-accent") || "prism", false);
 }
 
 function applyAccent(acc, save = false) {
-  document.documentElement.setAttribute("data-accent", acc);
-  const labels = { prism: "💠 Prism", emerald: "🛸 Emerald", crimson: "🔮 Nebula" };
+  const th = THEMES.find((x) => x.id === acc) || THEMES[0];
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  document.documentElement.setAttribute("data-accent", th.id);
+  const root = document.documentElement.style;
+  const p = isDark ? th.pd : th.p, p2 = isDark ? th.p2d : th.p2, rgb = isDark ? th.rgbD : th.rgbL;
+  root.setProperty("--primary", p);
+  root.setProperty("--primary-2", p2);
+  root.setProperty("--primary-grad", `linear-gradient(135deg, ${p} 0%, ${p2} 100%)`);
+  root.setProperty("--primary-soft", `rgba(${rgb}, ${isDark ? "0.16" : "0.12"})`);
+  root.setProperty("--primary-border", `rgba(${rgb}, ${isDark ? "0.40" : "0.32"})`);
+  root.setProperty("--primary-text", p);
+  root.setProperty("--glint", `rgba(${rgb}, ${isDark ? "0.18" : "0.15"})`);
+  root.setProperty("--dot-color", `rgba(${rgb}, 0.14)`);
+  root.setProperty("--bg", isDark ? th.bgD : th.bgL);
+  root.setProperty("--spotlight", th.spot);
+  root.setProperty("--orb-1", `rgba(${rgb}, ${isDark ? "0.19" : "0.30"})`);
+  root.setProperty("--orb-2", `rgba(${rgb}, ${isDark ? "0.14" : "0.22"})`);
+  root.setProperty("--neural-color", rgb);
   const b = document.getElementById("btnAccent");
-  if (b) b.textContent = labels[acc] || "💠 Prism";
-  if (save) { state.db.settings.accent = acc; persist(); }
+  if (b) b.textContent = `${th.icon} ${th.name.split(" ")[0]} ▾`;
+  if (save) { state.db.settings.accent = th.id; persist(); }
+}
+
+function cycleNextTheme() {
+  const cur = document.documentElement.getAttribute("data-accent") || "prism";
+  const idx = THEMES.findIndex((x) => x.id === cur);
+  const nxt = THEMES[(idx + 1) % THEMES.length];
+  applyAccent(nxt.id, true);
+  toast(`${nxt.icon} Switched to ${nxt.name}`);
+}
+
+function openThemePicker() {
+  const cur = document.documentElement.getAttribute("data-accent") || "prism";
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  openModal("🎨 Spatial Theme Studio (18 Spectrums)", `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+      <div class="small muted">3 Core + 15 Custom Spectrums × Day/Night (36 Combinations)</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-sm ${!isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('light', true);openThemePicker()">☀️ Day Prism</button>
+        <button class="btn btn-sm ${isDark?"btn-primary":"btn-outline"}" onclick="applyTheme('dark', true);openThemePicker()">🌙 Night Void</button>
+        <button class="btn btn-outline btn-sm" onclick="const r=THEMES[Math.floor(Math.random()*THEMES.length)];applyAccent(r.id, true);openThemePicker()">🎲 Random</button>
+      </div>
+    </div>
+    <div class="theme-grid">
+      ${THEMES.map((th) => {
+        const act = th.id === cur;
+        return `
+          <button class="theme-card ${act?"is-active":""}" onclick="applyAccent('${th.id}', true);openThemePicker()">
+            <div class="theme-swatch" style="background:linear-gradient(135deg, ${th.p} 0%, ${th.p2} 50%, ${th.pd} 100%);"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:13px;">${th.icon} ${esc(th.name)}</strong>
+              ${act ? `<span class="badge badge-blue mono">Active</span>` : ""}
+            </div>
+            <div class="small muted">${esc(th.vibe)}</div>
+          </button>
+        `;
+      }).join("")}
+    </div>
+    <div class="modal-actions"><button class="btn btn-primary" onclick="closeModal()">Done</button></div>
+  `, true);
 }
 
 function initNeuralCanvas() {
@@ -2353,8 +2430,9 @@ function renderCmdResults(q) {
     { label: "LeetCode Cards (159) & 18 Architecture Blueprints", meta: "Key 4", act: "closeCmdPalette();state.practiceTab='dsa';switchView('practice')" },
     { label: "LinkedIn Banner PNG Generator & Habit Rings", meta: "Key 5", act: "closeCmdPalette();state.careerTab='brand';switchView('career')" },
     { label: "₹42–70L Offer Pipeline & CTC Visualizer", meta: "Career", act: "closeCmdPalette();state.careerTab='pipeline';switchView('career')" },
-    { label: "Cycle Holographic Spectrum (Prism / Emerald / Nebula)", meta: "Theme", act: "closeCmdPalette();document.getElementById('btnAccent').click()" },
+    { label: "Open 18-Theme Studio Palette (Prism, Emerald, Gold, Cyber...)", meta: "Key T", act: "closeCmdPalette();openThemePicker()" },
     { label: "Toggle Night Vision / Day Prism Theme", meta: "Key D", act: "closeCmdPalette();document.getElementById('btnTheme').click()" },
+    ...THEMES.map((th) => ({ label: `Theme: ${th.icon} ${th.name} (${th.vibe})`, meta: "18 Themes", act: `closeCmdPalette();applyAccent('${th.id}', true)` })),
   ].filter((x) => !term || x.label.toLowerCase().includes(term) || x.meta.toLowerCase().includes(term)).forEach((x) => items.push(x));
   if (term.length >= 2) {
     state.db.tasks.filter((t) => `${t.topic} ${t.description}`.toLowerCase().includes(term)).slice(0, 8).forEach((t) => items.push({ label: `W${String(t.week).padStart(2,"0")} · ${t.topic}`, meta: t.category, act: `closeCmdPalette();state.rmPhase=${t.phase};state.rmWeek=${t.week};state.rmQ='';switchView('roadmap');openTaskDrawer(${t.id})` }));
@@ -2387,8 +2465,13 @@ function toggleTask(id, ev) {
   persist(); refreshAll();
 }
 
-function openModal(title, html) { document.getElementById("modalTitle").textContent = title; document.getElementById("modalBody").innerHTML = html; document.getElementById("modalBackdrop").classList.remove("hidden"); }
-function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
+function openModal(title, html, wide = false) {
+  document.querySelector(".modal-card")?.classList.toggle("is-wide", !!wide);
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = html;
+  document.getElementById("modalBackdrop").classList.remove("hidden");
+}
+function closeModal() { document.querySelector(".modal-card")?.classList.remove("is-wide"); document.getElementById("modalBackdrop").classList.add("hidden"); }
 
 function openProjectModal(id) {
   const p = state.db.projects.find((x) => x.id === id); if (!p) return;
@@ -2446,11 +2529,7 @@ function importJSON(ev) { const f = ev.target.files && ev.target.files[0]; if (!
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-pill").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
   document.getElementById("btnTheme").addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark", true));
-  document.getElementById("btnAccent").addEventListener("click", () => {
-    const order = ["prism", "emerald", "crimson"];
-    const cur = document.documentElement.getAttribute("data-accent") || "prism";
-    applyAccent(order[(order.indexOf(cur) + 1) % order.length], true);
-  });
+  document.getElementById("btnAccent").addEventListener("click", openThemePicker);
   document.getElementById("btnDrawerClose").addEventListener("click", closeDrawer);
   document.getElementById("drawerBackdrop").addEventListener("click", (e) => { if (e.target.id === "drawerBackdrop") closeDrawer(); });
   document.getElementById("btnModalClose").addEventListener("click", closeModal);
@@ -2468,6 +2547,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (e.key === "ArrowRight" && state.activeView === "practice" && state.practiceTab === "cards") { state.cardIdx += 1; state.cardFlipped = false; renderPractice(); return; }
     if (e.key === "ArrowLeft" && state.activeView === "practice" && state.practiceTab === "cards") { state.cardIdx -= 1; state.cardFlipped = false; renderPractice(); return; }
     if (e.key.toLowerCase() === "d") document.getElementById("btnTheme").click();
+    if (e.key.toLowerCase() === "t") cycleNextTheme();
     const map = { "1": "hub", "2": "roadmap", "3": "prove", "4": "practice", "5": "career" }; if (map[e.key]) switchView(map[e.key]);
   });
 
