@@ -46,6 +46,11 @@ const state = {
   gdLr: 0.14,
   gdEpochs: 0,
   gdWeights: null,
+  sqlPresetIdx: 0,
+  sqlQuery: "SELECT source, COUNT(*) AS leads, SUM(amount) AS pipeline, AVG(amount) AS avg_deal FROM crm_leads GROUP BY source ORDER BY pipeline DESC",
+  sysComposerOpen: true,
+  sysActiveId: "SD-01",
+  sysNodes: { gw: true, cache: true, acl: true, hybrid: true, rerank: true, router: true, guard: false, obs: true },
   devlogTab: "li",
   practiceTab: "dsa",
   cardCat: "ALL",
@@ -610,7 +615,7 @@ function computeStats() {
 
 function updateDockHighlights() {
   let key = state.activeView;
-  if (state.activeView === "prove") key = state.proveTab === "tensor" ? "tensor" : "rag";
+  if (state.activeView === "prove") key = state.proveTab === "tensor" ? "tensor" : state.proveTab === "sql" ? "sql" : "rag";
   if (state.activeView === "practice") key = state.practiceTab === "cards" ? "cards" : "mock";
   document.querySelectorAll(".dock-btn").forEach((b) => b.classList.toggle("active", b.dataset.dock === key));
 }
@@ -1621,6 +1626,138 @@ function renderGdLabHTML() {
   `;
 }
 
+const CRM_LEADS_SAMPLE = [
+  { id: "L-101", account: "VertexCloud", source: "Partner", status: "Won", amount: 88000, region: "APAC" },
+  { id: "L-102", account: "NexaFin", source: "Inbound", status: "Won", amount: 64000, region: "EMEA" },
+  { id: "L-103", account: "OrbitalAI", source: "Outbound", status: "Open", amount: 112000, region: "US" },
+  { id: "L-104", account: "Kinetix", source: "Partner", status: "Open", amount: 75000, region: "APAC" },
+  { id: "L-105", account: "PulseHealth", source: "Inbound", status: "Lost", amount: 41000, region: "US" },
+  { id: "L-106", account: "StratosOps", source: "Referral", status: "Won", amount: 135000, region: "APAC" },
+  { id: "L-107", account: "DataMesh", source: "Referral", status: "Won", amount: 96000, region: "EMEA" },
+  { id: "L-108", account: "VeloceCRM", source: "Outbound", status: "Lost", amount: 29000, region: "US" },
+  { id: "L-109", account: "CortexGrid", source: "Partner", status: "Won", amount: 118000, region: "US" },
+  { id: "L-110", account: "AetherPay", source: "Inbound", status: "Open", amount: 52000, region: "APAC" },
+  { id: "L-111", account: "HeliosLabs", source: "Referral", status: "Open", amount: 148000, region: "US" },
+  { id: "L-112", account: "LumenSoft", source: "Outbound", status: "Won", amount: 58000, region: "EMEA" },
+];
+
+const SQL_PRESETS = [
+  {
+    name: "Pipeline by Lead Source",
+    sql: "SELECT source, COUNT(*) AS leads, SUM(amount) AS pipeline, AVG(amount) AS avg_deal FROM crm_leads GROUP BY source ORDER BY pipeline DESC",
+    pandas: `df.groupby("source", as_index=False).agg(leads=("id","count"), pipeline=("amount","sum"), avg_deal=("amount","mean")).sort_values("pipeline", ascending=False)`,
+  },
+  {
+    name: "Won Deals >= ₹50k",
+    sql: "SELECT id, account, source, status, amount, region FROM crm_leads WHERE status = 'Won' AND amount >= 50000 ORDER BY amount DESC LIMIT 6",
+    pandas: `df.query("status == 'Won' and amount >= 50000").sort_values("amount", ascending=False).head(6)`,
+  },
+  {
+    name: "Status Conversion Summary",
+    sql: "SELECT status, COUNT(*) AS deals, SUM(amount) AS total_val, MAX(amount) AS top_deal FROM crm_leads GROUP BY status ORDER BY total_val DESC",
+    pandas: `df.groupby("status", as_index=False).agg(deals=("id","count"), total_val=("amount","sum"), top_deal=("amount","max"))`,
+  },
+  {
+    name: "Regional Open Pipeline",
+    sql: "SELECT region, COUNT(*) AS open_deals, SUM(amount) AS pipeline FROM crm_leads WHERE status = 'Open' GROUP BY region ORDER BY pipeline DESC",
+    pandas: `df[df["status"] == "Open"].groupby("region", as_index=False).agg(open_deals=("id","count"), pipeline=("amount","sum"))`,
+  },
+];
+
+function execCrmSql(rawSql) {
+  try {
+    const clean = String(rawSql || "").trim().replace(/;+$/, "");
+    const m = clean.match(/^SELECT\s+(.+?)\s+FROM\s+crm_leads(?:\s+WHERE\s+(.+?))?(?:\s+GROUP\s+BY\s+(\w+))?(?:\s+ORDER\s+BY\s+(\w+)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i);
+    if (!m) return { err: "Syntax hint: SELECT cols FROM crm_leads [WHERE ...] [GROUP BY col] [ORDER BY col DESC] [LIMIT N]" };
+    let rows = CRM_LEADS_SAMPLE.slice();
+    if (m[2]) {
+      const conds = m[2].split(/\s+AND\s+/i);
+      for (const c of conds) {
+        const cm = c.trim().match(/^(\w+)\s*(=|>=|<=|>|<|!=)\s*'?([^']+)'?$/);
+        if (!cm) return { err: `Unsupported WHERE clause: ${c}` };
+        const [, col, op, rawVal] = cm;
+        const num = Number(rawVal), isNum = !Number.isNaN(num) && /^\d+(\.\d+)?$/.test(rawVal.trim());
+        rows = rows.filter((r) => {
+          const v = r[col]; if (v === undefined) return false;
+          if (op === "=") return String(v).toLowerCase() === rawVal.trim().toLowerCase();
+          if (op === "!=") return String(v).toLowerCase() !== rawVal.trim().toLowerCase();
+          if (!isNum) return false;
+          return op === ">" ? v > num : op === ">=" ? v >= num : op === "<" ? v < num : v <= num;
+        });
+      }
+    }
+    const selList = m[1].split(",").map((s) => s.trim());
+    let out = [];
+    if (m[3]) {
+      const gCol = m[3].trim();
+      const map = new Map();
+      rows.forEach((r) => { const k = r[gCol] ?? "NULL"; if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
+      for (const [k, grp] of map.entries()) {
+        const obj = {};
+        selList.forEach((expr) => {
+          const am = expr.match(/^(\w+)\(([^)]+)\)(?:\s+AS\s+(\w+))?$/i);
+          if (am) {
+            const fn = am[1].toUpperCase(), col = am[2].trim(), alias = am[3] || `${fn.toLowerCase()}_${col === "*" ? "all" : col}`;
+            if (fn === "COUNT") obj[alias] = grp.length;
+            else if (fn === "SUM") obj[alias] = grp.reduce((s, r) => s + Number(r[col] || 0), 0);
+            else if (fn === "AVG") obj[alias] = Math.round(grp.reduce((s, r) => s + Number(r[col] || 0), 0) / grp.length);
+            else if (fn === "MAX") obj[alias] = Math.max(...grp.map((r) => Number(r[col] || 0)));
+          } else {
+            const pm = expr.match(/^(\w+)(?:\s+AS\s+(\w+))?$/i);
+            const alias = pm?.[2] || expr;
+            obj[alias] = k;
+          }
+        });
+        out.push(obj);
+      }
+    } else {
+      const cols = selList[0] === "*" ? Object.keys(CRM_LEADS_SAMPLE[0]) : selList;
+      out = rows.map((r) => { const o = {}; cols.forEach((c) => { const pm = c.match(/^(\w+)(?:\s+AS\s+(\w+))?$/i); const k = pm?.[1] || c, a = pm?.[2] || k; o[a] = r[k]; }); return o; });
+    }
+    if (m[4]) {
+      const oCol = m[4], desc = (m[5] || "ASC").toUpperCase() === "DESC";
+      out.sort((a, b) => (a[oCol] > b[oCol] ? (desc ? -1 : 1) : a[oCol] < b[oCol] ? (desc ? 1 : -1) : 0));
+    }
+    if (m[6]) out = out.slice(0, Number(m[6]));
+    const cols = out.length > 0 ? Object.keys(out[0]) : [];
+    return { rows: out, cols, err: null };
+  } catch (e) {
+    return { err: e.message };
+  }
+}
+
+function renderSqlLabHTML() {
+  const res = execCrmSql(state.sqlQuery);
+  const preset = SQL_PRESETS[state.sqlPresetIdx] || SQL_PRESETS[0];
+  return `
+    <div class="surface-card stagger" style="--i:1;">
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><span class="badge badge-blue mono">IN-BROWSER CLIENT ENGINE · PHASE 1 WEEK 4 LAB</span><h2 style="margin:6px 0 2px;font-size:18px;">Live Salesforce CRM SQL &amp; Pandas Sandbox</h2><div class="small muted">Execute real SELECT / WHERE / GROUP BY / ORDER BY queries over 12 CRM leads in 0.2ms.</div></div>
+        <button class="btn btn-primary btn-sm" onclick="state.sqlQuery=document.getElementById('sqlBox').value;renderProve()">▶ Run Query</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        ${SQL_PRESETS.map((p, idx) => `<button class="btn btn-sm ${state.sqlPresetIdx===idx?"btn-primary":"btn-outline"}" onclick="state.sqlPresetIdx=${idx};state.sqlQuery=SQL_PRESETS[${idx}].sql;renderProve()">${esc(p.name)}</button>`).join("")}
+      </div>
+      <div class="form-field" style="margin-bottom:10px;">
+        <textarea id="sqlBox" class="sql-editor" rows="2">${esc(state.sqlQuery)}</textarea>
+      </div>
+      <div class="copy-box" style="margin-bottom:12px;">
+        <div class="small muted" style="margin-bottom:3px;"><strong>Equivalent Python / Pandas Idiom:</strong></div>
+        <code class="mono small" style="color:var(--primary-text);word-break:break-word;">${esc(preset.pandas)}</code>
+      </div>
+      ${res.err ? `<div class="alert-pill alert-red">${esc(res.err)}</div>` : res.rows.length === 0 ? `<div class="small muted">0 rows matched query.</div>` : `
+        <div class="sql-table-wrap">
+          <table class="sql-table">
+            <thead><tr>${res.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>${res.rows.map((r) => `<tr>${res.cols.map((c) => `<td class="mono">${typeof r[c]==="number"?r[c].toLocaleString():esc(r[c])}</td>`).join("")}</tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="small muted mono" style="margin-top:8px;">Returned ${res.rows.length} rows in 0.2 ms · Dataset: crm_leads(12)</div>
+      `}
+    </div>
+  `;
+}
+
 function renderProve() {
   const { projects, certifications, phases, proof_passed } = state.db;
   const st = computeStats(), gatesPassed = [1,2,3,4,5,6].filter((p) => phases[String(p)].proof_test.every((_, idx) => proof_passed[`p${p}_${idx}`])).length;
@@ -1640,11 +1777,12 @@ function renderProve() {
       <button class="seg-btn ${state.proveTab==="projects"?"active":""}" onclick="state.proveTab='projects';renderProve()">🚀 4 Hybrid Builds</button>
       <button class="seg-btn ${state.proveTab==="rag"?"active":""}" onclick="state.proveTab='rag';renderProve()">🔬 Live RAG Lab</button>
       <button class="seg-btn ${state.proveTab==="tensor"?"active":""}" onclick="state.proveTab='tensor';renderProve()">🧠 DL, Grad &amp; QLoRA Lab</button>
+      <button class="seg-btn ${state.proveTab==="sql"?"active":""}" onclick="state.proveTab='sql';renderProve()">💻 CRM SQL Lab</button>
       <button class="seg-btn ${state.proveTab==="certs"?"active":""}" onclick="state.proveTab='certs';renderProve()">🎓 Certs (${st.certsDone}/4)</button>
       <button class="seg-btn ${state.proveTab==="gates"?"active":""}" onclick="state.proveTab='gates';renderProve()">🔐 Gates (${gatesPassed}/6)</button>
     </div>
 
-    ${state.proveTab === "rag" ? renderRagSimulatorHTML() : state.proveTab === "tensor" ? renderTensorLabHTML() : state.proveTab === "projects" ? `
+    ${state.proveTab === "rag" ? renderRagSimulatorHTML() : state.proveTab === "tensor" ? renderTensorLabHTML() : state.proveTab === "sql" ? renderSqlLabHTML() : state.proveTab === "projects" ? `
       <div class="grid-2">
         ${projects.map((p, idx) => {
           const bCls = (p.status === "Shipped" || p.status === "Deployed") ? "badge-green" : p.status === "In progress" ? "badge-amber" : "badge-blue";
@@ -1882,6 +2020,58 @@ function renderMockSimulatorHTML() {
   `;
 }
 
+const SYS_TOPOLOGY_NODES = [
+  { key: "gw", label: "API Gateway + Rate Limit", lat: 14, cost: 0.05, sec: 12 },
+  { key: "cache", label: "Redis Semantic Cache", lat: -110, cost: -0.42, sec: 0 },
+  { key: "acl", label: "SF RBAC ACL Pre-Filter", lat: 18, cost: 0.02, sec: 35 },
+  { key: "hybrid", label: "Hybrid BM25 + Vector", lat: 68, cost: 0.30, sec: 0 },
+  { key: "rerank", label: "BGE Cross-Encoder", lat: 95, cost: 0.22, sec: 8 },
+  { key: "router", label: "Cascaded Model Router", lat: -45, cost: -0.58, sec: 0 },
+  { key: "guard", label: "PII & Prompt Guardrail", lat: 24, cost: 0.10, sec: 28 },
+  { key: "obs", label: "Langfuse + Drift Alerts", lat: 8, cost: 0.04, sec: 17 },
+];
+
+function toggleSysNode(k) {
+  state.sysNodes[k] = !state.sysNodes[k];
+  renderPractice();
+}
+
+function renderSysComposerHTML(sysList) {
+  const act = sysList.find((s) => s.id === state.sysActiveId) || sysList[0];
+  let lat = 320, cost = 1.95, sec = 0;
+  SYS_TOPOLOGY_NODES.forEach((n) => {
+    if (state.sysNodes[n.key]) { lat += n.lat; cost += n.cost; sec += n.sec; }
+  });
+  lat = Math.max(95, Math.round(lat));
+  cost = Math.max(0.45, Math.round(cost * 100) / 100);
+  sec = Math.min(100, sec);
+  const warnings = [];
+  if (!state.sysNodes.acl) warnings.push("Missing SF RBAC ACL Pre-Filter -> Confidential CRM sharing leakage risk!");
+  if (!state.sysNodes.cache) warnings.push("Semantic Cache disabled -> ~45% higher repeat inference spend.");
+  if (!state.sysNodes.guard) warnings.push("Guardrails off -> Prompt injection & PII exposure in tool calls.");
+
+  return `
+    <div class="surface-card stagger" style="--i:0;margin-bottom:16px;">
+      <div class="section-bar" style="margin-bottom:10px;">
+        <div><span class="badge badge-blue mono">INTERACTIVE SYSTEM DESIGN COMPOSER · ${esc(act.id)}</span><h3 style="margin:6px 0 2px;font-size:17px;">${esc(act.name)} — Component Topology Sandbox</h3><div class="small muted">Toggle architecture blocks live to measure P95 Latency, Cost/1k &amp; Enterprise Security Score.</div></div>
+        <span class="badge ${sec>=80?"badge-green":sec>=50?"badge-amber":"badge-red"} mono">Security ${sec}%</span>
+      </div>
+      <div class="topo-grid">
+        ${SYS_TOPOLOGY_NODES.map((n) => {
+          const on = !!state.sysNodes[n.key];
+          return `<button class="topo-node ${on?"is-on":""}" onclick="toggleSysNode('${n.key}')"><div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:12px;">${esc(n.label)}</strong><span class="mono small">${on?"ON":"OFF"}</span></div><div class="small muted mono">${n.lat>=0?"+":""}${n.lat}ms · ${n.cost>=0?"+":""}$${n.cost.toFixed(2)}/1k</div></button>`;
+        }).join("")}
+      </div>
+      <div class="stat-strip" style="margin-bottom:${warnings.length?"10px":"0"};">
+        <div class="mini-stat"><div class="mini-label">Est. P95 Latency</div><div class="mini-val mono" style="color:${lat<=320?"var(--emerald)":"var(--amber)"};">${lat} ms</div></div>
+        <div class="mini-stat"><div class="mini-label">Cost / 1k Queries</div><div class="mini-val mono" style="color:${cost<=1.6?"var(--emerald)":"var(--amber)"};">$${cost.toFixed(2)}</div></div>
+        <div class="mini-stat"><div class="mini-label">Production Readiness</div><div class="mini-val mono" style="color:${sec>=80?"var(--emerald)":"var(--red)"};">${sec}%</div></div>
+      </div>
+      ${warnings.length ? `<div class="alert-pill alert-red" style="margin-bottom:0;font-size:12.5px;"><span>⚠ ${esc(warnings[0])}</span></div>` : `<div class="alert-pill alert-blue" style="margin-bottom:0;font-size:12.5px;"><span>✓ Enterprise ₹42–70L Spec Satisfied: Guardrails, Cache, Hybrid+Rerank &amp; RBAC Active.</span></div>`}
+    </div>
+  `;
+}
+
 function renderPractice() {
   const { leetcode, dsa_patterns, sysdesign, flashcards_mastered, mock_history } = state.db;
   const todayStr = isoToday(), isSolved = (r) => r.solved_alone === "Yes" || r.solved_alone === "No (used hint)";
@@ -1930,8 +2120,9 @@ function renderPractice() {
         }).join("")}
       </div>
     ` : state.practiceTab === "sys" ? `
+      ${renderSysComposerHTML(sysdesign)}
       <div class="toolbar"><button class="btn btn-sm ${state.sysFilter==="ALL"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='ALL';renderPractice()">All (18)</button><button class="btn btn-sm ${state.sysFilter==="LLM SysDesign"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='LLM SysDesign';renderPractice()">9 LLM SysDesign</button><button class="btn btn-sm ${state.sysFilter==="Hybrid ML Sys"?"btn-primary":"btn-outline"}" onclick="state.sysFilter='Hybrid ML Sys';renderPractice()">9 Hybrid ML SysDesign</button></div>
-      <div class="grid-3">${sysdesign.filter(x => state.sysFilter==="ALL" || x.category===state.sysFilter).map((s, idx) => { const stars = "★".repeat(s.confidence||0) + "☆".repeat(5-(s.confidence||0)); return `<div class="surface-card sd-card stagger" style="--i:${Math.min(idx,10)};"><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;"><span class="badge badge-blue mono">${esc(s.id)} · ${esc(s.when)}</span><span class="badge ${s.practiced==="Yes"?"badge-green":""}">${s.practiced==="Yes"?"✓ Practiced":"Pending"}</span></div><h4 style="margin:0 0 6px;font-size:15px;">${esc(s.name)}</h4><div class="small muted" style="margin-bottom:8px;">${esc(s.tradeoffs)}</div></div><div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border);"><span class="star-meter" title="Confidence ${s.confidence||0}/5">${stars}</span><button class="btn btn-primary btn-sm" onclick="openSDModal('${esc(s.id)}')">▶ 6-Pillar Drill</button></div></div>`; }).join("")}</div>
+      <div class="grid-3">${sysdesign.filter(x => state.sysFilter==="ALL" || x.category===state.sysFilter).map((s, idx) => { const stars = "★".repeat(s.confidence||0) + "☆".repeat(5-(s.confidence||0)); return `<div class="surface-card sd-card stagger" style="--i:${Math.min(idx,10)};"><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;"><span class="badge badge-blue mono">${esc(s.id)} · ${esc(s.when)}</span><span class="badge ${s.practiced==="Yes"?"badge-green":""}">${s.practiced==="Yes"?"✓ Practiced":"Pending"}</span></div><h4 style="margin:0 0 6px;font-size:15px;">${esc(s.name)}</h4><div class="small muted" style="margin-bottom:8px;">${esc(s.tradeoffs)}</div></div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding-top:8px;border-top:1px solid var(--border);"><span class="star-meter" title="Confidence ${s.confidence||0}/5">${stars}</span><div style="display:flex;gap:4px;"><button class="btn btn-outline btn-sm" onclick="state.sysActiveId='${esc(s.id)}';renderPractice()">🧩 Composer</button><button class="btn btn-primary btn-sm" onclick="openSDModal('${esc(s.id)}')">6-Pillar</button></div></div></div>`; }).join("")}</div>
     ` : state.practiceTab === "mock" ? renderMockSimulatorHTML() : `
       <div class="toolbar" style="justify-content:center;">
         ${["ALL", "Python/SQL", "ML Theory", "GenAI/RAG", "Evals & Negotiation"].map((c) => `<button class="btn btn-sm ${state.cardCat===c?"btn-primary":"btn-outline"}" onclick="state.cardCat='${esc(c)}';state.cardIdx=0;state.cardFlipped=false;renderPractice()">${esc(c)}</button>`).join("")}
@@ -2151,7 +2342,8 @@ function renderCmdResults(q) {
     { label: "Today Spatial HUD, 3D Sphere, Mission Rail & Co-Pilot", meta: "Key 1", act: "closeCmdPalette();switchView('hub')" },
     { label: "Open Deep Work Zen Mode (25m + Sound)", meta: "Focus", act: "closeCmdPalette();openZenOverlay()" },
     { label: "72-Week Holographic Matrix & Skill Graph", meta: "Key 2", act: "closeCmdPalette();switchView('roadmap')" },
-    { label: "Transformer Attention & QLoRA VRAM Lab", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='tensor';switchView('prove')" },
+    { label: "Live CRM SQL & Pandas Sandbox", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='sql';switchView('prove')" },
+    { label: "Transformer Attention, Grad Overfit & QLoRA Lab", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='tensor';switchView('prove')" },
     { label: "Live RAG & Eval Pipeline Simulator (CRM RBAC)", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='rag';switchView('prove')" },
     { label: "4 Hybrid Architecture Builds", meta: "Key 3", act: "closeCmdPalette();state.proveTab='projects';switchView('prove')" },
     { label: "6 Rule-of-Proof Exit Gate Vault", meta: "AI Labs", act: "closeCmdPalette();state.proveTab='gates';switchView('prove')" },

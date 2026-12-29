@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CareerOS SINGULARITY — AI Engineering Spatial OS</title>
+  <title>CareerOS SINGULARITY PRO — AI Engineering Spatial OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=450" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true">
@@ -95,7 +95,8 @@
       <button class="dock-btn active" data-dock="hub" onclick="switchView('hub')" title="Today Spatial HUD (1)">🏠 <span>Hub</span></button>
       <button class="dock-btn" data-dock="roadmap" onclick="switchView('roadmap')" title="72-Week Galaxy & Graph (2)">🧬 <span>Galaxy</span></button>
       <button class="dock-btn" data-dock="rag" onclick="state.proveTab='rag';switchView('prove')" title="Live RAG & Eval Simulator">🧪 <span>RAG Lab</span></button>
-      <button class="dock-btn" data-dock="tensor" onclick="state.proveTab='tensor';switchView('prove')" title="Transformer & QLoRA Lab">🧠 <span>Tensor Lab</span></button>
+      <button class="dock-btn" data-dock="tensor" onclick="state.proveTab='tensor';switchView('prove')" title="Transformer, Grad & QLoRA Lab">🧠 <span>DL Lab</span></button>
+      <button class="dock-btn" data-dock="sql" onclick="state.proveTab='sql';switchView('prove')" title="Live CRM SQL & Pandas Sandbox">💻 <span>SQL Lab</span></button>
       <button class="dock-btn" data-dock="mock" onclick="state.practiceTab='mock';switchView('practice')" title="Auto-Graded AI Mock Interview">🎙 <span>AI Mock</span></button>
       <button class="dock-btn" data-dock="cards" onclick="state.practiceTab='cards';switchView('practice')" title="3D Flashcard Arena">🃏 <span>3D Cards</span></button>
       <button class="dock-btn" data-dock="zen" onclick="openZenOverlay()" title="25m Deep Focus + Sound">🍅 <span>Zen</span></button>
@@ -143,6 +144,6 @@
 
   <div class="confetti-layer" id="confettiLayer" aria-hidden="true"></div>
   <div class="toast-container" id="toastContainer"></div>
-  <script src="./app.js"></script>
+  <script src="./app.js?v=450"></script>
 </body>
 </html>

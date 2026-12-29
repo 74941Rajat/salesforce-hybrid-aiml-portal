@@ -578,7 +578,36 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .token-chip { font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 600; padding: 2px 6px; border-radius: 5px; border: 1px solid rgba(148,163,184,0.25); }
 .gd-canvas { width: 100%; height: 220px; display: block; border-radius: 12px; background: rgba(7, 12, 25, 0.92); border: 1px solid rgba(56, 189, 248, 0.28); }
 
+/* CRM SQL Sandbox & Interactive SysDesign Topology */
+.sql-editor {
+  background: #060b18 !important; color: #7dd3fc !important; border: 1px solid rgba(56, 189, 248, 0.34) !important;
+  font-family: "JetBrains Mono", monospace !important; font-size: 12.5px !important; line-height: 1.55;
+}
+.sql-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); }
+.sql-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sql-table th { text-align: left; padding: 8px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--primary-text); }
+.sql-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.sql-table tr:last-child td { border-bottom: none; }
+
+.topo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.topo-node {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 11px; border-radius: 12px;
+  border: 1.5px solid var(--border); background: var(--surface-2); cursor: pointer; text-align: left; font-family: inherit;
+  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+.topo-node:hover { transform: translateY(-2px); border-color: var(--primary-border); }
+.topo-node.is-on { border-color: var(--emerald); background: var(--emerald-soft); box-shadow: 0 0 0 2px var(--emerald-soft); }
+
+/* Holographic Reticle Accents & Smooth 3D Hover Lift */
+.surface-card::after {
+  content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px;
+  border-top: 2px solid var(--primary-border); border-right: 2px solid var(--primary-border);
+  border-top-right-radius: 4px; pointer-events: none; opacity: 0.55;
+}
+.mission-node, .trophy-pill, .sd-card, .metro-node { will-change: transform; }
+
 @media (max-width: 1120px) {
+  .topo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metro-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid-4, .rag-sim-grid, .telemetry-ribbon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pattern-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -592,7 +621,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 }
 @media (max-width: 640px) {
   .navbar-inner, .main { padding-left: 14px; padding-right: 14px; }
-  .metro-rail, .grid-4, .rag-sim-grid, .form-grid, .pattern-grid, .telemetry-ribbon { grid-template-columns: minmax(0, 1fr); }
+  .metro-rail, .grid-4, .rag-sim-grid, .topo-grid, .form-grid, .pattern-grid, .telemetry-ribbon { grid-template-columns: minmax(0, 1fr); }
   .heatmap-grid { gap: 2px; }
   .galaxy-matrix { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .cmd-trigger kbd, .dock-btn span { display: none; }
